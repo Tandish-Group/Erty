@@ -74,8 +74,10 @@ Route::group(['prefix' => 'tenant_management'], function () {
     // Tenant Profiles DataTable
     Route::get('/tenant-profiles/data', [TenancyTableController::class, 'getTenantProfilesData'])->name('tenant_management.tenant_profiles.data');
 
-    // Bulk upload interface
-    Route::post('/bulk-upload/process', [TenantImportController::class, 'processBulkUpload']);
+    // Import data: upload a file, match its columns, review and import the rows.
+    Route::post('/bulk-upload/upload', [TenantImportController::class, 'upload'])->name('tenant_import.upload');
+    Route::post('/bulk-upload/map', [TenantImportController::class, 'map'])->name('tenant_import.map');
+    Route::post('/bulk-upload/map/cancel', [TenantImportController::class, 'cancelMap'])->name('tenant_import.map_cancel');
 
     // Bulk upload routes
 
@@ -88,7 +90,7 @@ Route::group(['prefix' => 'tenant_management'], function () {
     Route::post('/export/custom', [TenantExportController::class, 'customExport'])->name('tenant_management.export.custom');
 
     // Mapping page
-    Route::get('/bulk-upload/mapping', [TenantImportController::class, 'showMappingPage']);
+    Route::get('/bulk-upload/mapping', [TenantImportController::class, 'showMappingPage'])->name('tenant_import.index');
 
     // Mapping Data Handler
     Route::post('/bulk-upload/confirm', [TenantImportController::class, 'saveMappingData']);
@@ -106,11 +108,8 @@ Route::group(['prefix' => 'tenant_management'], function () {
     // Payment Reconciliation Routes
     Route::get('/payment-reconciliation', [PaymentReconciliationController::class, 'index'])->name('tenant_management.reconciliation');
     Route::get('/payment-reconciliation/unmatched-payments', [PaymentReconciliationController::class, 'getUnmatchedPayments'])->name('tenant_management.reconciliation.unmatched');
-    Route::get('/payment-reconciliation/staged-receipts', [PaymentReconciliationController::class, 'getStagedReceipts'])->name('tenant_management.reconciliation.staged');
-    Route::post('/payment-reconciliation/upload', [PaymentReconciliationController::class, 'uploadReceipt'])->name('tenant_management.reconciliation.upload');
-    Route::post('/payment-reconciliation/match', [PaymentReconciliationController::class, 'matchReceiptToPayment'])->name('tenant_management.reconciliation.match');
+    Route::post('/payment-reconciliation/payments/{payment}/receipt', [PaymentReconciliationController::class, 'attachReceipt'])->whereNumber('payment')->name('tenant_management.reconciliation.attach');
     Route::post('/payment-reconciliation/unmatch/{paymentId}', [PaymentReconciliationController::class, 'unmatch'])->name('tenant_management.reconciliation.unmatch');
-    Route::delete('/payment-reconciliation/receipts/{id}', [PaymentReconciliationController::class, 'deleteStagedReceipt'])->name('tenant_management.reconciliation.delete_receipt');
     Route::get('/payment-reconciliation/recent-matches', [PaymentReconciliationController::class, 'getRecentMatches'])->name('tenant_management.reconciliation.recent');
 
     // Tenant Blacklist Routes

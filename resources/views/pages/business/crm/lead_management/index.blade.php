@@ -1,250 +1,152 @@
 @extends('pages.business.layouts.app')
 
 @section('content')
+@include('pages.business.tenant.partials.header', ['title' => 'Leads'])
+@php
+    use App\Enums\LeadWorkflowPhaseEnum;
+    use App\Http\Controllers\Business\Crm\LeadManagementController as Leads;
+    use App\Services\Crm\LeadPipeline;
+    $tab = fn (string $view) => route('lead_management.index', array_filter(array_merge(request()->except('page', 'view'), ['view' => $view === 'open' ? null : $view])));
+    $narrowed = $filters['q'] !== '' || $filters['phase'] || $filters['priority'] || $filters['agent'] || $filters['property'] || $filters['source'];
+    $agentName = fn ($a) => $a ? (trim($a->first_name . ' ' . $a->last_name) ?: $a->company_name) : null;
+    $purposes = ['rent' => 'Rent', 'buy' => 'Buy', 'lease' => 'Lease'];
+    $timelines = ['immediately' => 'now', 'within_1_month' => 'within a month', '1_3_months' => 'in 1–3 months', '3_6_months' => 'in 3–6 months', '6_months_plus' => 'in 6+ months', 'flexible' => 'flexible'];
+    $canCreate = can_open('/customer_relationship/lead_management/onboarding/lead');
+    $stale = now()->subDays($staleDays);
+@endphp
 
-<div id="kt_header" class="header" data-kt-sticky="true" data-kt-sticky-name="header" data-kt-sticky-offset="{default: '200px', lg: '300px'}">
-    <!--begin::Container-->
-    <div class="container-xxl d-flex align-items-center justify-content-between" id="kt_header_container">
-        <!--begin::Page title-->
-        <div class="page-title d-flex flex-column align-items-start justify-content-center flex-wrap me-lg-2 pb-2 pb-lg-0" data-kt-swapper="true" data-kt-swapper-mode="prepend" data-kt-swapper-parent="{default: '#kt_content_container', lg: '#kt_header_container'}">
-            <!--begin::Heading-->
-            <h1 class="d-flex flex-column text-dark fw-bolder my-0 fs-1">Lead Management</h1>
-            <!--end::Heading-->
-            <!--begin::Breadcrumb-->
-            <ul class="breadcrumb breadcrumb-dot fw-bold fs-base my-1">
-                <li class="breadcrumb-item text-muted">
-                    @businessCan('crm_management', 'view')<a href="/customer_relationship" class="text-muted text-hover-primary">CRM</a>@else<span class="text-muted">CRM</span>@endbusinessCan
-                </li>
-                <li class="breadcrumb-item text-dark">Lead Management</li>
-            </ul>
-            <!--end::Breadcrumb-->
-        </div>
-        <!--end::Page title=-->
-        
-        <!--begin::Wrapper-->
-        <div class="d-flex d-lg-none align-items-center ms-n2 me-2">
-            <!--begin::Aside mobile toggle-->
-            <div class="btn btn-icon btn-active-icon-primary" id="kt_aside_toggle">
-                <span class="svg-icon svg-icon-1 mt-1">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-                        <path d="M21 7H3C2.4 7 2 6.6 2 6V4C2 3.4 2.4 3 3 3H21C21.6 3 22 3.4 22 4V6C22 6.6 21.6 7 21 7Z" fill="black" />
-                        <path opacity="0.3" d="M21 14H3C2.4 14 2 13.6 2 13V11C2 10.4 2.4 10 3 10H21C21.6 10 22 10.4 22 11V13C22 13.6 21.6 14 21 14ZM22 20V18C22 17.4 21.6 17 21 17H3C2.4 17 2 17.4 2 18V20C2 20.6 2.4 21 3 21H21C21.6 21 22 20.6 22 20Z" fill="black" />
-                    </svg>
-                </span>
+<div class="content d-flex flex-column flex-column-fluid tenant-workspace crm-home leads-page" id="kt_content">
+    <div class="container-xxl" id="kt_content_container">
+        <header class="tenant-page-heading">
+            <div>
+                <span class="tenant-eyebrow">@if(can_open('/customer_relationship'))<a href="/customer_relationship">CRM</a>@else CRM @endif · Leads</span>
+                <h1>Leads</h1>
+                <p>Everyone who has asked about renting or buying, what they are looking for, and who is following them up. A lead becomes a tenant or a buyer when it is converted.</p>
             </div>
-            <!--end::Aside mobile toggle-->
-        </div>
-        <!--end::Wrapper-->
-        <!--begin::Topbar-->
-            @include('pages.business.include.topbar.index')
-        <!--end::Topbar-->
-    </div>
-    <!--end::Container-->
-</div>
-<!--end::Header-->
-
-<!--begin::Content-->
-<div class="content d-flex flex-column flex-column-fluid crm-lead-index" id="kt_content">
-    <!--begin::Container-->
-    <div class="container-xxl crm-lead-index-content" id="kt_content_container">
-
-        @businessCan('crm_management', 'view')
-        <a href="/customer_relationship" class="btn btn-light crm-back-dashboard-link">
-            <i class="bi bi-arrow-left" aria-hidden="true"></i>
-            <span>Back to CRM dashboard</span>
-        </a>
-        @endbusinessCan
-        
-        <!--begin::Lead Stats Row-->
-        <div class="row g-3 mb-5 crm-lead-stats">
-            <div class="col-12 col-sm-6 col-xl-3">
-                <section class="crm-lead-stat-card">
-                    <span class="crm-lead-stat-icon"><i class="fas fa-users" aria-hidden="true"></i></span>
-                    <div><strong>{{ $stats['total_active'] ?? 0 }}</strong><span>Active leads</span></div>
-                </section>
+            <div class="tenant-heading-actions">
+                @if($canCreate)<a href="/customer_relationship/lead_management/onboarding/lead" class="btn btn-primary"><i class="fas fa-plus me-1" aria-hidden="true"></i>Capture a lead</a>@endif
             </div>
-            <div class="col-12 col-sm-6 col-xl-3">
-                <section class="crm-lead-stat-card">
-                    <span class="crm-lead-stat-icon"><i class="fas fa-user-plus" aria-hidden="true"></i></span>
-                    <div><strong>{{ $stats['new_this_week'] ?? 0 }}</strong><span>New this week</span></div>
-                </section>
-            </div>
-            <div class="col-12 col-sm-6 col-xl-3">
-                <section class="crm-lead-stat-card">
-                    <span class="crm-lead-stat-icon"><i class="fas fa-user-check" aria-hidden="true"></i></span>
-                    <div><strong>{{ $stats['qualified'] ?? 0 }}</strong><span>Qualified leads</span></div>
-                </section>
-            </div>
-            <div class="col-12 col-sm-6 col-xl-3">
-                <section class="crm-lead-stat-card">
-                    <span class="crm-lead-stat-icon"><i class="fas fa-chart-line" aria-hidden="true"></i></span>
-                    <div><strong>{{ $stats['conversion_rate'] ?? 0 }}<small>%</small></strong><span>Conversion rate</span></div>
-                </section>
-            </div>
-        </div>
-        <!--end::Lead Stats Row-->
+        </header>
 
-        <!--begin::Leads Cards-->
-        <div class="card rounded crm-lead-list">
+        <nav class="docs-tabs mb-5" aria-label="Lead views">
+            @foreach(Leads::VIEWS as $key => $label)
+                <a href="{{ $tab($key) }}" class="docs-tab {{ $filters['view'] === $key ? 'is-active' : '' }}" @if($filters['view'] === $key) aria-current="page" @endif
+                   @if($key === 'attention') title="Open leads not contacted for {{ $staleDays }} days, or past their follow-up date" @endif>
+                    @if($key === 'attention')<i class="fas fa-exclamation-circle" aria-hidden="true"></i>@endif<span>{{ $label }}</span><em>{{ $counts[$key] }}</em>
+                </a>
+            @endforeach
+        </nav>
 
-            <!-- Header -->
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h3 class="card-title">Leads</h3>
+        <form method="get" class="tenant-panel tenant-panel--padded report-filters mb-6" role="search">
+            @if($filters['view'] !== 'open')<input type="hidden" name="view" value="{{ $filters['view'] }}">@endif
+            <div class="docs-search"><label for="ld_q" class="form-label">Search</label>
+                <input id="ld_q" type="search" name="q" value="{{ $filters['q'] }}" class="form-control form-control-sm" placeholder="Name, company, e-mail, phone or area"></div>
+            <div><label for="ld_phase" class="form-label">Phase</label>
+                <select id="ld_phase" name="phase" class="form-select form-select-sm">
+                    <option value="">Any phase</option>
+                    @foreach(LeadWorkflowPhaseEnum::cases() as $phase)<option value="{{ $phase->value }}" @selected($filters['phase'] === $phase->value)>{{ $phase->label() }}</option>@endforeach
+                </select></div>
+            <div><label for="ld_priority" class="form-label">Priority</label>
+                <select id="ld_priority" name="priority" class="form-select form-select-sm">
+                    <option value="">Any priority</option>
+                    @foreach(LeadPipeline::PRIORITIES as $key => $label)<option value="{{ $key }}" @selected($filters['priority'] === $key)>{{ $label }}</option>@endforeach
+                </select></div>
+            <div><label for="ld_agent" class="form-label">Agent</label>
+                <select id="ld_agent" name="agent" class="form-select form-select-sm">
+                    <option value="">Any agent</option>
+                    @foreach($agents as $agent)<option value="{{ $agent->id }}" @selected($filters['agent'] === $agent->id)>{{ $agentName($agent) }}</option>@endforeach
+                </select></div>
+            <div><label for="ld_property" class="form-label">Property</label>
+                <select id="ld_property" name="property" class="form-select form-select-sm">
+                    <option value="">Any property</option>
+                    @foreach($properties as $id => $title)<option value="{{ $id }}" @selected($filters['property'] === (int) $id)>{{ $title }}</option>@endforeach
+                </select></div>
+            @if($sources->count() > 1)
+                <div><label for="ld_source" class="form-label">Source</label>
+                    <select id="ld_source" name="source" class="form-select form-select-sm">
+                        <option value="">Any source</option>
+                        @foreach($sources as $source)<option value="{{ $source }}" @selected($filters['source'] === $source)>{{ ucwords(str_replace('_', ' ', $source)) }}</option>@endforeach
+                    </select></div>
+            @endif
+            <div><label for="ld_sort" class="form-label">Order</label>
+                <select id="ld_sort" name="sort" class="form-select form-select-sm">
+                    @foreach($sorts as $key => $label)<option value="{{ $key }}" @selected($filters['sort'] === $key)>{{ $label }}</option>@endforeach
+                </select></div>
+            <div class="report-filter-actions"><button class="btn btn-sm btn-primary">Show</button>@if($narrowed || $filters['sort'] !== 'newest')<a href="{{ route('lead_management.index', array_filter(['view' => $filters['view'] === 'open' ? null : $filters['view']])) }}" class="btn btn-sm btn-light">Reset</a>@endif</div>
+        </form>
 
-                <div class="d-flex gap-3">
-                    <button class="btn btn-light-primary" data-bs-toggle="modal" data-bs-target="#kt_modal_upload_leads">
-                        Upload Leads
-                    </button>
-                    @businessCan('lead_management', 'create')<a href="/customer_relationship/lead_management/onboarding/lead" class="btn btn-primary">
-                        Add New Lead
-                    </a>@endbusinessCan
+        <section class="tenant-panel tenant-panel--padded">
+            @if($leads->isEmpty())
+                <div class="tenant-empty"><i class="fas fa-user-plus" aria-hidden="true"></i>
+                    @if($narrowed)
+                        <h3>No leads match</h3><p>Try another search or filter.</p>
+                    @elseif($filters['view'] === 'attention')
+                        <h3>Nothing needs attention</h3><p>Every open lead has been contacted in the last {{ $staleDays }} days and no follow-up date has passed.</p>
+                    @elseif($filters['view'] === 'open' && $counts['all'] === 0)
+                        <h3>No leads yet</h3><p>Capture a lead when someone asks about a property: Erty sets up the follow-up tasks for their agent and tracks them until they become a tenant or buyer.</p>
+                        @if($canCreate)<a href="/customer_relationship/lead_management/onboarding/lead" class="btn btn-primary">Capture a lead</a>@endif
+                    @else
+                        <h3>No {{ strtolower(Leads::VIEWS[$filters['view']]) }} leads</h3><p>Choose another view above.</p>
+                    @endif
                 </div>
-            </div>
-
-            <!-- Filters -->
-            <div class="card-body border-bottom crm-lead-filters">
-                <form id="kt_lead_management_search_form">
-
-                    <!-- Top Row -->
-                    <div class="row g-3 align-items-end">
-
-                        <!-- Search -->
-                        <div class="col-12 col-xl-3">
-                            <label class="form-label fw-bold">Search leads</label>
-                            <input type="text"
-                                name="search"
-                                class="form-control form-control-solid"
-                                placeholder="Search by name, phone, or email">
-                        </div>
-
-                        <!-- Lead Type -->
-                        <div class="col-12 col-sm-6 col-xl-3">
-                            <label class="form-label fw-bold">Lead type</label>
-                            <select name="lead_type"
-                                    class="form-select form-select-solid"
-                                    data-control="select2"
-                                    data-placeholder="Select lead type"
-                                    data-allow-clear="true">
-                                <option></option>
-                                <option value="Individual">Individual</option>
-                                <option value="Business">Business</option>
-                            </select>
-                        </div>
-
-                        
-
-                        <!-- Actions -->
-                        <div class="col-12 col-xl-3 d-flex gap-2 crm-lead-filter-actions">
-                            <button type="button" class="btn btn-primary" id="kt_button_search_leads">
-                                <span class="indicator-label"><i class="fas fa-search me-2" aria-hidden="true"></i>Search</span>
-                                <span class="indicator-progress">
-                                    Please wait...
-                                    <span class="spinner-border spinner-border-sm align-middle ms-2"></span> 
-                                </span> 
-                            </button>
-
-                            <button type="button"
-                                    class="btn btn-light crm-more-filters-button"
-                                    data-bs-toggle="collapse"
-                                    data-bs-target="#advancedFilters" aria-expanded="false" aria-controls="advancedFilters">
-                                <i class="fas fa-sliders-h me-2" aria-hidden="true"></i><span>More filters</span>
-                            </button>
-                        </div>
-
-                    </div>
-
-                    <!-- Advanced Filters -->
-                    <div class="collapse mt-4 crm-lead-advanced-filters" id="advancedFilters">
-                        <div class="row g-3">
-
-                            <!-- Status -->
-                            <div class="col-md-3">
-                                <label class="form-label fw-bold">Lead Status</label>
-                                <select name="lead_status"
-                                        class="form-select form-select-solid"
-                                        multiple="multiple"
-                                        data-control="select2"
-                                        data-placeholder="Select status"
-                                        data-allow-clear="true">
-                                    <option></option>
-                                    <option value="new">New</option>
-                                    <option value="contacted">Contacted</option>
-                                    <option value="qualified">Qualified</option>
-                                    <option value="proposal">Proposal</option>
-                                    <option value="closed_won">Closed Won</option>
-                                    <option value="closed_lost">Closed Lost</option>
-                                </select>
-                            </div>
-
-                            <!-- Priority -->
-                            <div class="col-md-3">
-                                <label class="form-label fw-bold">Priority Level</label>
-                                <select name="priority_level"
-                                        class="form-select form-select-solid"
-                                        data-control="select2"
-                                        data-placeholder="Select priority"
-                                        data-allow-clear="true">
-                                    <option></option>
-                                    <option value="hot">Hot - Ready to move</option>
-                                    <option value="warm">Warm - Actively looking</option>
-                                    <option value="cold">Cold - Just browsing</option>
-                                </select>
-                            </div>
-
-                            <!-- Property Type -->
-                            <div class="col-md-3">
-                                <label class="form-label fw-bold">Property Type</label>
-                                <select name="property_type"
-                                        class="form-select form-select-solid"
-                                        data-control="select2"
-                                        data-placeholder="Select property type"
-                                        data-allow-clear="true">
-                                    <option></option>
-                                    @foreach($property_types as $property_type)
-                                        <option value="{{$property_type->property_type}}">
-                                            {{$property_type->property_type}}
-                                        </option>
-                                    @endforeach
-                                </select>
-                            </div>
-
-                            <!-- Assigned Agent -->
-                            <div class="col-md-3">
-                                <label class="form-label fw-bold">Assigned Agent</label>
-                                <select name="assigned_agent_id"
-                                        class="form-select form-select-solid"
-                                        data-control="select2"
-                                        data-placeholder="Select an agent"
-                                        data-ajax-url="{{ route('agents.search') }}"
-                                        data-allow-clear="true">
-                                </select>
-                            </div>
-
-                        </div>
-                    </div>
-
-                </form>
-            </div>
-
-            <!-- Results -->
-            <div class="card-body crm-lead-results">
-                <div id="leads-results">
-                    <div class="crm-lead-search-prompt d-flex flex-column align-items-center justify-content-center text-center py-10">
-                        <span class="crm-lead-search-prompt-icon"><i class="bi bi-search" aria-hidden="true"></i></span>
-                        <h3>Search to view leads</h3>
-                        <p>Enter a name, phone number, or email, or choose a filter above.</p>
-                    </div>
+            @else
+                <div class="tenant-table-scroll" role="region" aria-label="Leads" tabindex="0">
+                    <table class="tenant-table leads-table">
+                        <thead><tr><th>Lead</th><th>Looking for</th><th>Stage</th><th class="d-none d-md-table-cell">Agent</th><th>Follow-up</th><th class="d-none d-lg-table-cell">Added</th><th class="text-end"><span class="visually-hidden">Open</span></th></tr></thead>
+                        <tbody>
+                        @foreach($leads as $lead)
+                            @php
+                                $profile = $lead->profile;
+                                $url = lead_profile_url($lead);
+                                $converted = $lead->converted_tenant_id || $lead->converted_sale_id;
+                                $open = !$converted && !in_array($lead->status, LeadPipeline::CLOSED_STATUSES, true);
+                                $followUp = $lead->follow_up_date ? \Carbon\Carbon::parse($lead->follow_up_date) : null;
+                                $contacted = $lead->last_contacted_at ? \Carbon\Carbon::parse($lead->last_contacted_at) : null;
+                                $late = $open && (($followUp && $followUp->lt(today())) || ($contacted ? $contacted->lt($stale) : $lead->created_at->lt($stale)));
+                                $want = array_filter([$purposes[$lead->purpose] ?? null, $lead->bedrooms ? $lead->bedrooms . ' bed' : null, $lead->property_type, $lead->location_preference ? 'in ' . $lead->location_preference : null]);
+                            @endphp
+                            <tr>
+                                <td>
+                                    <div class="d-flex align-items-center gap-3">
+                                        <span class="crm-avatar crm-avatar--{{ $lead->priority ?: 'none' }}" aria-hidden="true">{{ mb_strtoupper(mb_substr($lead->full_name, 0, 1)) }}</span>
+                                        <div class="min-w-0">
+                                            @if($url)<a href="{{ $url }}" class="crm-row-title">{{ $lead->full_name }}</a>@else<span class="crm-row-title">{{ $lead->full_name }}</span>@endif
+                                            <small class="d-block text-muted">{{ $profile?->lead_type === 'Business' ? 'Business' : 'Individual' }}@if($profile?->email ?? $profile?->business_email) · {{ $profile->email ?? $profile->business_email }}@endif @if($profile?->phone ?? $profile?->business_phone) · {{ $profile->phone ?? $profile->business_phone }}@endif</small>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>{{ $want ? implode(' · ', $want) : '—' }}
+                                    <small class="d-block text-muted">@if($lead->budget_max){{ $lead->budget_min ? money($lead->budget_min, null, 0) . ' – ' : 'Up to ' }}{{ money($lead->budget_max, null, 0) }}@endif @if($lead->timeline) · {{ $timelines[$lead->timeline] ?? str_replace('_', ' ', $lead->timeline) }}@endif @if($lead->complex) · {{ $lead->complex->title }}@endif</small></td>
+                                <td>
+                                    @if($converted)
+                                        <span class="badge badge-light-success">Converted</span><small class="d-block text-muted">{{ $lead->converted_sale_id ? 'Buyer' : 'Tenant' }}@if($lead->converted_at) · {{ \Carbon\Carbon::parse($lead->converted_at)->format('j M Y') }}@endif</small>
+                                    @elseif($lead->status === 'closed_lost')
+                                        <span class="badge badge-light-secondary">Lost</span>
+                                    @else
+                                        {{ LeadWorkflowPhaseEnum::tryFrom((string) $lead->workflow_phase)?->label() ?? 'Qualification & Matching' }}
+                                        <small class="d-block text-muted">{{ Leads::STATUSES[$lead->status] ?? ucfirst((string) $lead->status) }}@if($lead->readyToConvert()) · <span class="text-success">ready to convert</span>@endif</small>
+                                    @endif
+                                    <span class="crm-chip crm-chip--{{ $lead->priority ?: 'none' }} mt-1">{{ LeadPipeline::priorityLabel($lead->priority) }}</span>
+                                </td>
+                                <td class="d-none d-md-table-cell">{!! $lead->assignedAgent ? profile_link(agent_profile_url($lead->assignedAgent), $agentName($lead->assignedAgent)) : '<span class="text-muted">No agent</span>' !!}</td>
+                                <td class="text-nowrap">
+                                    @if(!$open)
+                                        <span class="text-muted">—</span>
+                                    @else
+                                        @if($followUp)<span class="{{ $followUp->lt(today()) ? 'text-danger fw-semibold' : '' }}">Due {{ $followUp->format('j M') }}</span>@else<span class="text-muted">No date set</span>@endif
+                                        <small class="d-block {{ $late ? 'text-danger' : 'text-muted' }}">{{ $contacted ? 'Contacted ' . $contacted->diffForHumans() : 'Never contacted' }}</small>
+                                    @endif
+                                </td>
+                                <td class="d-none d-lg-table-cell text-nowrap">{{ $lead->created_at->format('j M Y') }}<small class="d-block text-muted">{{ ucwords(str_replace('_', ' ', $lead->source ?: 'no source')) }}@if($lead->creator) · {{ trim($lead->creator->first_name . ' ' . $lead->creator->last_name) }}@endif</small></td>
+                                <td class="text-end">@if($url)<a href="{{ $url }}" class="btn btn-sm btn-light">Open</a>@endif</td>
+                            </tr>
+                        @endforeach
+                        </tbody>
+                    </table>
                 </div>
-            </div>
-
-        </div>
-        <!--end::Leads Cards-->
-
+                <div class="mt-5">{{ $leads->links() }}</div>
+            @endif
+        </section>
     </div>
-    <!--end::Container-->
 </div>
-<!--end::Content-->
-
-@include('pages.business.crm.lead_management.include.modals')
-
 @endsection

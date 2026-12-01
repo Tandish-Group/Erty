@@ -61,9 +61,8 @@
             </div>
         </div>
     </section>
-    <section class="tenant-import-strip"><div><h2>Bringing existing records across?</h2><p>Upload tenant data, review staged records or export your information.</p></div><div class="tenant-heading-actions">
-@businessCan('tenant_management', 'import')<button class="btn btn-sm btn-light" type="button" data-bs-toggle="modal" data-bs-target="#kt_modal_bulk_upload" data-upload-type="tenants">Import data</button>@endbusinessCan
-@businessCan('tenant_management', 'import')<a href="/tenant_management/bulk-upload/mapping" class="btn btn-sm btn-light">Review imports</a>@endbusinessCan
+    <section class="tenant-import-strip"><div><h2>Bringing existing records across?</h2><p>Import tenants with their tenancies, payments and notices from a spreadsheet, or export your information.</p></div><div class="tenant-heading-actions">
+@businessCan('tenant_management', 'import')<a href="/tenant_management/bulk-upload/mapping" class="btn btn-sm btn-light">Import data</a>@endbusinessCan
 @businessCan('tenant_management', 'export')<button type="button" class="btn btn-sm btn-light" data-bs-toggle="modal" data-bs-target="#kt_modal_export_data">Export</button>@endbusinessCan
 </div></section>
     @include('pages.business.tenant.include.modals')

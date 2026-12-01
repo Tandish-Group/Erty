@@ -21,7 +21,6 @@ Route::group(['prefix' => 'customer_relationship'], function () {
     Route::resource('/lead_management', LeadManagementController::class)->only(['index', 'store']);
     Route::get('/lead_profiles/search', [LeadManagementController::class, 'searchProfiles'])->name('lead_profiles.search');
     Route::get('/lead_management/onboarding/lead', [LeadManagementController::class, 'onboardLead']);
-    Route::get('/leads/data', [LeadManagementController::class, 'getLeadsData'])->name('customer_relationship.lead_management.data');
     Route::get('/lead_management/lead/{id}', [LeadManagementController::class, 'show'])->name('lead_management.show');
     Route::redirect('/lead_management/{id}', '/customer_relationship/lead_management/lead/{id}', 301); // older links to a lead
 

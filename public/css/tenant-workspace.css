@@ -218,42 +218,16 @@
     .tenant-workspace[data-tenant-dashboard] .tenant-import-strip { padding: 16px; }
 }
 
-.tenant-reconciliation .recon-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 24px; }
-.recon-workspace { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.tenant-reconciliation .recon-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 24px; }
 .recon-step-heading { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
 .recon-step-heading h2 { font-size: 16px; margin: 1px 0 4px; color: #293f4d; }
 .recon-step-heading p { margin: 0; color: #637887; font-size: 12px; line-height: 1.6; }
-.recon-step { display: inline-flex; flex: 0 0 26px; height: 26px; align-items: center; justify-content: center; border-radius: 50%; background: #e7f4f3; color: #087d84; font-size: 12px; font-weight: 700; }
-.recon-note { padding: 14px 16px; border-radius: 8px; background: #f5f8fa; color: #536977; font-size: 12px; line-height: 1.6; }
 
-/* Step 1: receipts */
-.recon-files { position: sticky; top: 90px; }
-.recon-dropzone { display: flex; align-items: center; gap: 14px; padding: 16px; border: 1px dashed #b8cbd2; border-radius: 9px; background: #f8fbfb; color: #526c79; cursor: pointer; transition: border-color .16s ease, background-color .16s ease; }
-.recon-dropzone:hover, .recon-dropzone:focus-visible, .recon-dropzone.is-dragover { border-color: #087d84; background: #eef7f6; outline: none; }
-.recon-dropzone > i { color: #087d84; font-size: 22px; }
-.recon-dropzone strong, .recon-dropzone small { display: block; }
-.recon-dropzone strong { color: #294555; font-size: 13px; }
-.recon-dropzone small { margin-top: 3px; color: #71838d; font-size: 11px; line-height: 1.5; }
-.recon-progress { margin-top: 12px; font-size: 11px; color: #637887; }
-.recon-progress .progress-bar { background: #087d84; }
-.recon-list-heading { display: flex; align-items: center; justify-content: space-between; margin: 20px 0 10px; color: #536977; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; }
-.recon-files-list { display: grid; gap: 8px; max-height: 460px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.recon-file { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid #dce5eb; border-radius: 8px; background: #fff; transition: border-color .16s ease, box-shadow .16s ease, background-color .16s ease; }
-.recon-file:hover { border-color: #b9cdd4; }
-.recon-file.is-selected { border-color: #087d84; background: #f0f8f7; box-shadow: inset 3px 0 #087d84; }
-.recon-file-pick { display: flex; flex: 1; min-width: 0; align-items: center; gap: 10px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
-.recon-file-thumb { display: inline-flex; flex: 0 0 40px; height: 40px; align-items: center; justify-content: center; overflow: hidden; border-radius: 6px; background: #f0f4f6; color: #6a7d89; font-size: 18px; }
-.recon-file-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.recon-file-thumb .fa-file-pdf { color: #c2453b; }
-.recon-file-name { display: block; overflow: hidden; color: #2b4352; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.recon-file-meta { display: block; margin-top: 3px; color: #6a7d89; font-size: 11px; }
-.recon-file-actions { display: flex; gap: 4px; }
-.recon-file-actions .btn { width: 28px; height: 28px; }
 .recon-empty { padding: 22px 12px; color: #637887; font-size: 12px; line-height: 1.6; text-align: center; }
 .recon-empty i { display: block; margin-bottom: 8px; color: #13828a; font-size: 20px; }
 .recon-loading { padding: 22px 12px !important; color: #637887; font-size: 12px; text-align: center; list-style: none; }
 
-/* Step 2: payments */
+/* Payments without proof */
 .recon-filters { display: grid; grid-template-columns: minmax(200px, 1.6fr) repeat(2, minmax(130px, 1fr)) auto; align-items: end; gap: 10px; margin-bottom: 14px; }
 .recon-filters label { display: block; margin-bottom: 5px; color: #536977; font-size: 11px; font-weight: 600; }
 .recon-filters .form-control { min-height: 40px; border: 1px solid #d8e2e8; background: #fff; border-radius: 7px; font-size: 12px; }
@@ -264,27 +238,11 @@
 .ws-table small { display: block; margin-top: 4px; color: #6a7d89; font-size: 11px; }
 .ws-table strong { font-weight: 600; color: #2b4352; }
 .ws-table .recon-amount { font-weight: 600; white-space: nowrap; }
-.recon-col-pick { width: 36px; }
-.recon-row { cursor: pointer; transition: background-color .12s ease; }
-.recon-row:hover > td { background: #f8fbfb; }
-.recon-row.is-selected > td { background: #edf7f6; }
-.recon-row.is-selected > td:first-child { box-shadow: inset 3px 0 #087d84; }
-.recon-radio { display: inline-block; width: 16px; height: 16px; border: 1.5px solid #9fb3bd; border-radius: 50%; vertical-align: middle; }
-.recon-row.is-selected .recon-radio { border: 5px solid #087d84; }
 .recon-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 14px; color: #637887; font-size: 12px; }
 .recon-pager > div { display: flex; gap: 6px; }
 
-/* Match bar */
-.recon-match-bar { position: sticky; bottom: 16px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 20px; padding: 14px 18px; border: 1px solid #b7d8d6; border-radius: 12px; background: #fff; box-shadow: 0 10px 30px rgba(38, 62, 77, .14); }
-.recon-match-pair { display: flex; min-width: 0; align-items: center; gap: 16px; }
-.recon-match-pair > i { color: #8aa2ad; }
-.recon-match-pair span, .recon-match-pair strong { display: block; }
-.recon-match-pair span { margin-bottom: 3px; color: #637887; font-size: 11px; }
-.recon-match-pair strong { max-width: 320px; overflow: hidden; color: #2b4352; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.recon-match-pair strong.is-missing { color: #8a9aa3; font-weight: 500; }
-.recon-match-actions { display: flex; flex-shrink: 0; gap: 8px; }
 
-/* Recent matches */
+/* Recently attached */
 .recon-recent { margin-top: 20px; }
 .recon-recent-toggle { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 0; border: 0; background: transparent; color: #293f4d; text-align: left; }
 .recon-recent-toggle strong, .recon-recent-toggle small { display: block; }
@@ -293,21 +251,11 @@
 .recon-recent-toggle i { transition: transform .16s ease; }
 .recon-recent-toggle[aria-expanded="true"] i { transform: rotate(180deg); }
 
-@media (max-width: 1199px) {
-    .recon-workspace { grid-template-columns: 1fr; }
-    .recon-files { position: static; }
-    .recon-files-list { max-height: 300px; }
-}
 @media (max-width: 767px) {
     .tenant-reconciliation .recon-metrics { grid-template-columns: 1fr; }
     .tenant-reconciliation .recon-metrics > div { border-right: 0; }
     .recon-filters { grid-template-columns: 1fr 1fr; }
     .recon-filters > div:first-child, .recon-filter-actions { grid-column: 1 / -1; }
-    .recon-match-bar { flex-direction: column; align-items: stretch; }
-    .recon-match-pair { flex-direction: column; align-items: flex-start; gap: 6px; }
-    .recon-match-pair > i { transform: rotate(90deg); }
-    .recon-match-pair strong { max-width: 100%; }
-    .recon-match-actions .btn { flex: 1; }
 }
 
 .tenant-agent-commissions .tenant-commission-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -796,3 +744,18 @@ a.crm-row-title:hover { color: #087d84; }
 .imports-discard { display: flex; flex-wrap: wrap; gap: 8px; }
 .imports-actions form { display: flex; gap: 8px; margin-left: auto; }
 .imports-page .dataTables_wrapper .dataTables_filter input { border: 1px solid #dce5eb; border-radius: 8px; padding: 4px 10px; }
+.imports-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 10px 0 14px; }
+.imports-steps { margin: 0 0 14px; padding-left: 18px; color: #536977; font-size: 12.5px; line-height: 1.7; }
+.imports-upload { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.imports-upload input[type="file"] { flex: 1 1 260px; max-width: 520px; }
+.imports-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px 20px; margin-top: 12px; }
+.imports-map-row { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 12.5px; color: #405867; }
+.imports-map-row em { color: #c0392b; font-style: normal; }
+@media (max-width: 575px) { .imports-map-row { grid-template-columns: 1fr; gap: 4px; } }
+
+/* Leads list */
+.leads-table { min-width: 900px; font-size: 12.5px; }
+.leads-table td { vertical-align: top; }
+.leads-table .crm-avatar { flex: 0 0 32px; height: 32px; font-size: 13px; }
+.leads-table .crm-chip { display: inline-block; }
+.leads-page .min-w-0 { min-width: 0; }

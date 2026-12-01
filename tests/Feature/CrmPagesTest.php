@@ -115,4 +115,23 @@ class CrmPagesTest extends TestCase
         $finance = $this->member('Finance Officer'); // no CRM right in the starter roles
         $this->actingAs($finance)->get(route('document-center.file', ['source' => 'tenancy', 'id' => $mine->id, 'index' => 0]))->assertForbidden();
     }
+
+    public function test_the_leads_list_shows_leads_by_view_with_search_and_filters(): void
+    {
+        $leads = Lead::withoutGlobalScopes()->where('user_id', $this->owner->id)->with('profile')->get();
+        $open = $leads->first(fn ($l) => !$l->converted_tenant_id && !$l->converted_sale_id && !in_array($l->status, LeadPipeline::CLOSED_STATUSES, true));
+        $this->assertNotNull($open, 'the demo has an open lead');
+        $open->forceFill(['last_contacted_at' => now()->subDays(40), 'follow_up_date' => null, 'priority' => 'hot'])->save();
+
+        $page = $this->actingAs($this->owner)->get('/customer_relationship/lead_management')->assertOk();
+        $page->assertSee('Leads')->assertSee($open->fresh()->full_name)->assertDontSee('Search to view leads')->assertDontSee('Upload Leads');
+        $page->assertViewHas('counts', fn ($c) => $c['all'] === $leads->count() && $c['attention'] >= 1 && $c['open'] + $c['converted'] + $c['lost'] <= $c['all']);
+
+        $this->get('/customer_relationship/lead_management?view=attention')->assertOk()->assertSee($open->fresh()->full_name)->assertSee('Contacted');
+        $name = $open->profile->first_name ?: $open->profile->company_name;
+        $this->get('/customer_relationship/lead_management?q=' . urlencode($name))->assertOk()->assertSee($open->fresh()->full_name);
+        $this->get('/customer_relationship/lead_management?q=nobody-by-this-name')->assertOk()->assertSee('No leads match');
+        $this->get('/customer_relationship/lead_management?priority=cold&view=attention')->assertOk()->assertDontSee($open->fresh()->full_name);
+        $this->get('/customer_relationship/leads/data')->assertRedirect(); // the old JSON list is gone
+    }
 }

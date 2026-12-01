@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Business\Tenancies;
 
 use App\Http\Controllers\Controller;
-use App\Jobs\ProcessBulkUploadJob;
 use App\Models\Legal;
 use App\Models\TenantInvoice;
 use App\Models\TenantManagement;
@@ -94,101 +93,91 @@ class TenantImportController extends Controller
     /**
     * Process bulk upload with field mappings
     */
-    public function processBulkUpload(Request $request)
+    /**
+     * Upload a file on the Import data page. Its columns are matched to the fields by name; when every required
+     * field is found the rows are checked straight away, otherwise the page asks which column holds what.
+     */
+    public function upload(Request $request, \App\Services\Tenancy\ImportFile $files)
     {
         $this->assertWholeBusinessImport();
-        $request->validate([
-            'upload_type' => 'required|in:tenants,payments,notices',
-            'data_file' => 'required|file|mimes:csv,txt|max:10240',
-            'field_mappings' => 'required|json'
-        ]);
-    
-        try {
-            $uploadType = $request->upload_type;
-            $fieldMappings = json_decode($request->field_mappings, true);
-            $file = $request->file('data_file');
-            $userId = business_owner_id();
-    
-            // Validate field mappings JSON
-            if (json_last_error() !== JSON_ERROR_NONE) {
-                throw new \Exception('Invalid field mappings JSON: ' . json_last_error_msg());
-            }
-    
-            // Generate unique batch ID
-            $batchId = 'BATCH_' . strtoupper($uploadType) . '_' . now()->format('YmdHis') . '_' . $userId;
-    
-            // Store the uploaded file temporarily for job processing with explicit disk
-            $filePath = $file->store('bulk_uploads/temp', 'local');
-            
-            // Verify file was actually stored
-            if (!Storage::disk('local')->exists($filePath)) {
-                throw new \Exception('Failed to store uploaded file');
-            }
-    
-            Log::info("Bulk upload file stored and job dispatched", [
-                'batch_id' => $batchId,
-                'user_id' => $userId,
-                'upload_type' => $uploadType,
-                'file_path' => $filePath,
-                'file_size' => Storage::disk('local')->size($filePath),
-                'field_mappings_count' => count($fieldMappings)
-            ]);
-    
-            // Create initial batch record in transaction
-            DB::transaction(function () use ($batchId, $userId, $uploadType) {
-                DB::table('bulk_upload_batches')->insert([
-                    'batch_id' => $batchId,
-                    'user_id' => $userId,
-                    'upload_type' => $uploadType,
-                    'status' => 'processing',
-                    'created_at' => now(),
-                    'updated_at' => now()
-                ]);
-            });
-    
-            // Dispatch the job to handle the bulk upload
-            ProcessBulkUploadJob::dispatch($uploadType, $filePath, $fieldMappings, $batchId, $userId);
-    
-            Log::info("ProcessBulkUploadJob dispatched successfully", [
-                'batch_id' => $batchId,
-                'job_class' => ProcessBulkUploadJob::class
-            ]);
-    
-            return response()->json([
-                'status' => 200,
-                'message' => "Bulk upload started! Your {$uploadType} data is being processed in the background.",
-                'batch_id' => $batchId,
-                'processing' => true
-                // Remove the route reference for now
-                // 'check_status_url' => route('tenant_management.bulk_upload_status', $batchId)
-            ]);
-    
-        } catch (\Exception $e) {
-            // Clean up stored file if it exists
-            if (isset($filePath) && Storage::disk('local')->exists($filePath)) {
-                Storage::disk('local')->delete($filePath);
-            }
-    
-            Log::error('Bulk upload processing failed: ' . $e->getMessage(), [
-                'upload_type' => $request->upload_type ?? 'unknown',
-                'user_id' => business_owner_id(),
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString()
-            ]);
-    
-            return response()->json([
-                'status' => 500,
-                'message' => 'Processing failed: ' . $e->getMessage()
-            ], 500);
+        $data = $request->validate([
+            'kind' => ['required', \Illuminate\Validation\Rule::in(array_keys(\App\Services\Tenancy\ImportFile::KINDS))],
+            'file' => 'required|file|max:10240|mimes:csv,txt',
+        ], ['file.mimes' => 'Upload a CSV file. In Excel, use File → Save as → CSV.'], ['file' => 'file']);
+
+        $read = $files->read($request->file('file')->getRealPath());
+        if (!$read['headers'] || !$read['rows']) {
+            return back()->withInput()->with('error', 'That file has no rows to import. Keep the column names on the first line and one row per record below them.');
         }
+        $mapping = $files->match($data['kind'], $read['headers']);
+        if (!$files->missing($data['kind'], $mapping)) {
+            return $this->stageAndReturn($files, $data['kind'], $read['rows'], $mapping, $request->file('file')->getClientOriginalName());
+        }
+
+        // Some columns need matching by hand: keep the file until the person says which column is which.
+        $token = \Illuminate\Support\Str::random(24);
+        $path = $request->file('file')->storeAs('imports/pending', $token . '.csv', 'local');
+        $request->session()->put('import_pending', [
+            'token' => $token, 'kind' => $data['kind'], 'path' => $path, 'name' => $request->file('file')->getClientOriginalName(),
+            'headers' => $read['headers'], 'mapping' => $mapping, 'rows' => count($read['rows']),
+            'sample' => array_slice($read['rows'], 0, 3),
+        ]);
+
+        return redirect()->route('tenant_import.index', ['kind' => $data['kind']])->with('info', 'Tell Erty which column holds what, then check the rows.');
     }
-    /** Review imports: every staged row, checked the way it will be imported, with what to fix. */
-    public function showMappingPage()
+
+    /** The person matched the columns by hand: read the kept file and check its rows. */
+    public function map(Request $request, \App\Services\Tenancy\ImportFile $files)
+    {
+        $this->assertWholeBusinessImport();
+        $pending = $request->session()->get('import_pending');
+        abort_unless($pending && hash_equals($pending['token'], (string) $request->input('token')), 404);
+        $columns = count($pending['headers']);
+        $mapping = collect((array) $request->input('columns'))
+            ->filter(fn ($index, $field) => isset(\App\Services\Tenancy\ImportFile::FIELDS[$pending['kind']][$field]) && $index !== null && $index !== '' && (int) $index >= 0 && (int) $index < $columns)
+            ->map(fn ($index) => (int) $index)->all();
+        if ($missing = $files->missing($pending['kind'], $mapping)) {
+            return back()->with('error', 'Choose the column for: ' . implode(', ', $missing) . '.');
+        }
+        $path = \Illuminate\Support\Facades\Storage::disk('local')->path($pending['path']);
+        abort_unless(is_file($path), 404, 'The uploaded file is no longer available. Upload it again.');
+        $rows = $files->read($path)['rows'];
+        \Illuminate\Support\Facades\Storage::disk('local')->delete($pending['path']);
+        $request->session()->forget('import_pending');
+
+        return $this->stageAndReturn($files, $pending['kind'], $rows, $mapping, $pending['name']);
+    }
+
+    /** Stop matching columns: forget the kept file. */
+    public function cancelMap(Request $request)
+    {
+        $this->assertWholeBusinessImport();
+        if ($pending = $request->session()->pull('import_pending')) {
+            \Illuminate\Support\Facades\Storage::disk('local')->delete($pending['path']);
+        }
+
+        return redirect()->route('tenant_import.index');
+    }
+
+    private function stageAndReturn(\App\Services\Tenancy\ImportFile $files, string $kind, array $rows, array $mapping, string $name)
+    {
+        $staged = $files->stage($kind, $rows, $mapping, business_owner_id());
+        $section = ['tenants' => 'tenant', 'payments' => 'payment', 'notices' => 'notice'][$kind];
+
+        return redirect()->to(route('tenant_import.index') . '#import-' . $section)
+            ->with('success', $staged['rows'] . ' ' . \Illuminate\Support\Str::plural('row', $staged['rows']) . ' from ' . $name . ' checked. Review them below, then import the ones that are ready.');
+    }
+
+    /** Import data: upload a file, match its columns, then review every staged row before importing it. */
+    public function showMappingPage(Request $request)
     {
         $this->assertWholeBusinessImport();
         $owner = business_owner_id();
+        $kind = array_key_exists($request->query('kind'), \App\Services\Tenancy\ImportFile::KINDS) ? $request->query('kind') : 'tenants';
 
         return view('pages.business.tenant.mapping', [
+            'kind' => $kind,
+            'pending' => $request->session()->get('import_pending'),
             'tenants' => app(\App\Services\Tenancy\TenantImport::class)->staged($owner),
             'payments' => app(\App\Services\Rent\PaymentImport::class)->staged($owner),
             'notices' => app(\App\Services\Tenancy\NoticeImport::class)->staged($owner),

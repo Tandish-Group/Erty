@@ -170,11 +170,8 @@
     <script>
         window.RECONCILIATION_URLS = {
             unmatched_payments: '{{ url("tenant_management/payment-reconciliation/unmatched-payments") }}',
-            staged_receipts:    '{{ url("tenant_management/payment-reconciliation/staged-receipts") }}',
-            upload:             '{{ url("tenant_management/payment-reconciliation/upload") }}',
-            match:              '{{ url("tenant_management/payment-reconciliation/match") }}',
+            attach:             '{{ url("tenant_management/payment-reconciliation/payments/__ID__/receipt") }}',
             unmatch:            '{{ url("tenant_management/payment-reconciliation/unmatch/__ID__") }}',
-            delete_receipt:     '{{ url("tenant_management/payment-reconciliation/receipts/__ID__") }}',
             recent_matches:     '{{ url("tenant_management/payment-reconciliation/recent-matches") }}',
         };
         window.CSRF_TOKEN = '{{ csrf_token() }}';
@@ -185,7 +182,8 @@
 @endif
 
 
-@if(request()->is('customer_relationship/lead_management') || request()->is('customer_relationship/lead_management/onboarding/lead'))
+{{-- The capture-a-lead form; the leads list is server-rendered and needs no script. --}}
+@if(request()->is('customer_relationship/lead_management/onboarding/lead'))
 
     <script src="{{ app('asset_versioned')('js/pages/business/lead_management.js') }}"></script>
 

@@ -1,6 +1,7 @@
-{{-- Session flash messages (redirect()->with('success'|'error'|'warning'|'info', ...)) shown as a toast. --}}
+{{-- Session flash messages (redirect()->with('success'|'error'|'warning'|'info', ...)) shown as a toast,
+     unless the page shows them inline (it shares inlineFlash, e.g. tenant/movement/partials/flash). --}}
 @php
-    $flashMessages = collect(['success', 'error', 'warning', 'info'])
+    $flashMessages = ($inlineFlash ?? false) ? collect() : collect(['success', 'error', 'warning', 'info'])
         ->filter(fn ($type) => filled(session($type)))
         ->map(fn ($type) => ['icon' => $type, 'text' => is_string(session($type)) ? session($type) : implode(' ', (array) session($type))])
         ->values();

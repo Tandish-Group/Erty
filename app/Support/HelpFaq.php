@@ -94,8 +94,8 @@ class HelpFaq
                             . '<p>You only see the parts your role gives you access to. Your profile, Business settings and Team &amp; roles are in the menu under your picture at the bottom of the sidebar.</p>'],
                     ['id' => 'start-import', 'q' => 'Can I bring in properties and tenants I already manage?',
                         'a' => 'Yes. <strong>Property portfolio</strong> has <strong>Import properties</strong>, and <strong>Tenants</strong> has <strong>Import data</strong> for tenants with their tenancies, payments received and notices already given. '
-                            . 'Download the example file for the kind of data, fill in one row per tenancy (or payment, or notice), save it as CSV and upload it. '
-                            . 'Then open <strong>Review imports</strong>: every row is checked the way it will be imported, rows with a problem say what to fix, and nothing is created until you import the rows you select. '
+                            . 'Open <strong>Import data</strong>, choose what the file contains and download its example file, fill in one row per tenancy (or payment, or notice), save it as CSV and upload it on the same page. '
+                            . 'If your column names differ, you match them to the fields there. Every row is then checked the way it will be imported, rows with a problem say what to fix, and nothing is created until you import the rows you select. '
                             . 'For a tenancy that started before Erty, give the deposit you hold and what the tenant owes today: past rent periods are not billed again, the amount owed becomes one opening invoice (or credit), and billing continues from the next period. Imported tenants are not e-mailed.'],
                 ],
             ],
@@ -170,12 +170,12 @@ class HelpFaq
                     ['id' => 'rent-record-payment', 'q' => 'How do I record a payment?',
                         'a' => 'Open the tenancy and choose <strong>Record payment</strong>. Each tenant has one running account: a payment settles the oldest open bill first, and anything extra is kept as credit for the next bill.'],
                     ['id' => 'rent-reconciliation', 'q' => 'What is POP reconciliation?',
-                        'a' => 'It attaches proof of payment to the payments you recorded. Open <strong>Tenants</strong> → <strong>POP reconciliation</strong>, upload the receipts, pick a receipt, pick the payment it belongs to, then match them. '
-                            . 'Payments still without proof are listed, newest first.'],
+                        'a' => 'It attaches proof of payment (a receipt photo or PDF) to the payments you recorded. Open <strong>Tenants</strong> → <strong>POP reconciliation</strong>: payments still without proof are listed, newest first. '
+                            . 'Find the payment and choose <strong>Attach proof</strong>. Proof attached to the wrong payment can be removed under <strong>Recently attached</strong>.'],
                     ['id' => 'rent-import', 'q' => 'Can I record many payments at once from a file?',
-                        'a' => 'Yes. On <strong>Payment reconciliation</strong> (or <strong>Tenants</strong> → <strong>Import data</strong> → Tenant payments), download the example file. '
+                        'a' => 'Yes. Open <strong>Tenants</strong> → <strong>Import data</strong> (also linked from Payment reconciliation), choose <strong>Payments received</strong> and download the example file. '
                             . 'Fill in one row per payment: the tenancy reference (or the tenant reference or e-mail), the date, the amount and the method (cash, bank_transfer, mobile_money, check, card or other), '
-                            . 'and the transaction reference so the same payment is never imported twice. Delete the example rows, then upload the file. '
+                            . 'and the transaction reference so the same payment is never imported twice. Delete the example rows, save it as CSV and upload it on the same page. '
                             . 'Each payment settles the tenant\'s oldest unpaid invoice first and anything extra stays as credit; put an invoice number in <strong>invoice_number</strong> only to pay that invoice first, '
                             . 'and <code>no</code> in <strong>cleared</strong> for a cheque or transfer that has not cleared. Before anything is recorded you review each row: rows with a problem (unknown tenancy, a date in the future, a reference already recorded) say why and are not imported.'],
                     ['id' => 'rent-statement', 'q' => 'How do I give a tenant a statement?',

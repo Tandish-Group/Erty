@@ -106,55 +106,7 @@
                         <!--end::Actions dropdown-->
 
                         @businessCan('tenant_management', 'import')
-                        <!--begin::Bulk Uploads dropdown-->
-                        <button type="button" class="btn btn-light-info btn-sm" data-kt-menu-trigger="click" data-kt-menu-placement="bottom-start">
-                            Bulk Uploads
-                            <span class="svg-icon svg-icon-5 ms-2 me-0">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-                                    <path d="M11.4343 12.7344L7.25 8.55005C6.83579 8.13583 6.16421 8.13584 5.75 8.55005C5.33579 8.96426 5.33579 9.63583 5.75 10.05L11.2929 15.5929C11.6834 15.9835 12.3166 15.9835 12.7071 15.5929L18.25 10.05C18.6642 9.63584 18.6642 8.96426 18.25 8.55005C17.8358 8.13584 17.1642 8.13584 16.75 8.55005L12.5657 12.7344C12.2533 13.0468 11.7467 13.0468 11.4343 12.7344Z" fill="black"></path>
-                                </svg>
-                            </span>
-                        </button>
-                        <div class="menu menu-sub menu-sub-dropdown menu-column menu-rounded menu-gray-600 menu-state-bg-light-primary fw-bold w-250px fs-7 py-4" data-kt-menu="true">
-                            <div class="menu-item px-3">
-                                <div class="menu-content text-muted pb-2 px-3 fs-7 text-uppercase">Bulk Upload Options</div>
-                            </div>
-                            <div class="menu-item px-3">
-                                <a href="#" class="menu-link px-3" data-bs-toggle="modal" data-bs-target="#kt_modal_bulk_upload" data-upload-type="tenants">
-                                    <span class="menu-icon"><i class="fas fa-users text-primary"></i></span>
-                                    <span class="menu-title">Bulk Upload Data</span>
-                                </a>
-                            </div>
-                            <div class="menu-item px-3">
-                                <a href="/tenant_management/bulk-upload/mapping" class="menu-link px-3">
-                                    <span class="menu-icon"><i class="fas fa-check text-primary"></i></span>
-                                    <span class="menu-title">Data Confirmation</span>
-                                </a>
-                            </div>
-                            <div class="separator my-2"></div>
-                            <div class="menu-item px-3">
-                                <div class="menu-content text-muted pb-2 px-3 fs-7 text-uppercase">Download Templates</div>
-                            </div>
-                            <div class="menu-item px-3">
-                                <a href="/tenant_management/bulk-upload/template/tenants" class="menu-link px-3">
-                                    <span class="menu-icon"><i class="fas fa-download"></i></span>
-                                    <span class="menu-title">Tenants Template</span>
-                                </a>
-                            </div>
-                            <div class="menu-item px-3">
-                                <a href="/tenant_management/bulk-upload/template/payments" class="menu-link px-3">
-                                    <span class="menu-icon"><i class="fas fa-download"></i></span>
-                                    <span class="menu-title">Payments Template</span>
-                                </a>
-                            </div>
-                            <div class="menu-item px-3">
-                                <a href="/tenant_management/bulk-upload/template/notices" class="menu-link px-3">
-                                    <span class="menu-icon"><i class="fas fa-download"></i></span>
-                                    <span class="menu-title">Notices Template</span>
-                                </a>
-                            </div>
-                        </div>
-                        <!--end::Bulk Uploads dropdown-->
+                        <a href="/tenant_management/bulk-upload/mapping" class="btn btn-light-primary btn-sm"><i class="fas fa-file-import me-1" aria-hidden="true"></i>Import data</a>
                         @endbusinessCan
 
                     </div>

@@ -131,8 +131,62 @@ class PaymentImportTest extends TestCase
     public function test_reconciliation_links_to_the_example_file_and_the_import(): void
     {
         $this->get('/tenant_management/payment-reconciliation')->assertOk()
-            ->assertSee('/tenant_management/bulk-upload/template/payments', false)->assertSee('/tenant_management?import=payments', false);
+            ->assertSee('/tenant_management/bulk-upload/template/payments', false)->assertSee('/tenant_management/bulk-upload/mapping?kind=payments#upload', false);
         $caretaker = User::where('email', 'test.caretaker@erty.test')->firstOrFail();
         $this->actingAs($caretaker)->get('/tenant_management/bulk-upload/template/payments')->assertForbidden();
+    }
+
+    public function test_uploading_a_file_on_the_import_page_checks_its_rows(): void
+    {
+        $tenancy = $this->tenancyOwing();
+        $csv = "tenancy_ref,payment_date,amount,payment_method,transaction_reference\n{$tenancy->tenancy_ref}," . today()->format('d/m/Y') . ",1000,M-Pesa,UPLOAD1\n";
+        $this->post('/tenant_management/bulk-upload/upload', ['kind' => 'payments', 'file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('bank.csv', $csv)])
+            ->assertRedirect()->assertSessionHas('success');
+        $this->assertSame(1, DB::table('temp_tenant_payments')->where('transaction_reference', 'UPLOAD1')->count());
+        $this->get('/tenant_management/bulk-upload/mapping')->assertOk()->assertSee('Import data')->assertSee('Upload a file')->assertSee('UPLOAD1');
+    }
+
+    public function test_unrecognised_columns_are_matched_on_the_page_before_checking(): void
+    {
+        $tenancy = $this->tenancyOwing();
+        $csv = "Account,Value date,Credit,Channel,Ref\n{$tenancy->tenancy_ref}," . today()->toDateString() . ",2500,bank,STMT9\n";
+        $this->post('/tenant_management/bulk-upload/upload', ['kind' => 'payments', 'file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('statement.csv', $csv)])
+            ->assertRedirect()->assertSessionHas('import_pending');
+        $pending = session('import_pending');
+        $this->get('/tenant_management/bulk-upload/mapping')->assertOk()->assertSee('Match the columns of statement.csv')->assertSee('Value date');
+
+        $this->post('/tenant_management/bulk-upload/map', ['token' => $pending['token'], 'columns' => ['payment_date' => 1]])
+            ->assertSessionHas('error'); // amount, method and the tenant are still missing
+        $this->post('/tenant_management/bulk-upload/map', ['token' => $pending['token'], 'columns' => [
+            'tenancy_ref' => 0, 'payment_date' => 1, 'amount_paid' => 2, 'payment_method' => 3, 'transaction_reference' => 4,
+        ]])->assertRedirect()->assertSessionHas('success');
+        $row = DB::table('temp_tenant_payments')->where('transaction_reference', 'STMT9')->first();
+        $this->assertSame('bank_transfer', $row->payment_method);
+        $this->assertEquals(2500, $row->amount_paid);
+        $this->assertNull(session('import_pending'));
+        $this->post('/tenant_management/bulk-upload/upload', ['kind' => 'payments', 'file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('book.xlsx', 'x')])
+            ->assertSessionHasErrors('file');
+    }
+
+    public function test_proof_is_attached_to_a_payment_from_its_row_and_can_be_removed(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $payment = TenantPayment::query()->whereNull('receipt_path')->where('entry_type', 'payment')->firstOrFail();
+        $this->get('/tenant_management/payment-reconciliation')->assertOk()->assertSee('Payments without proof')->assertDontSee('Upload receipts');
+
+        $this->post("/tenant_management/payment-reconciliation/payments/{$payment->id}/receipt", ['receipt' => \Illuminate\Http\UploadedFile::fake()->create('notes.txt', 10)])
+            ->assertSessionHasErrors('receipt');
+        $this->postJson("/tenant_management/payment-reconciliation/payments/{$payment->id}/receipt", ['receipt' => \Illuminate\Http\UploadedFile::fake()->create('mpesa.pdf', 40, 'application/pdf')])
+            ->assertOk();
+        $path = $payment->fresh()->receipt_path;
+        $this->assertNotNull($path);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($path);
+        $this->getJson('/tenant_management/payment-reconciliation/recent-matches')->assertOk()->assertJsonFragment(['original_filename' => 'mpesa.pdf']);
+        $this->postJson("/tenant_management/payment-reconciliation/payments/{$payment->id}/receipt", ['receipt' => \Illuminate\Http\UploadedFile::fake()->create('again.pdf', 40, 'application/pdf')])
+            ->assertNotFound(); // already has proof
+
+        $this->postJson("/tenant_management/payment-reconciliation/unmatch/{$payment->id}")->assertOk();
+        $this->assertNull($payment->fresh()->receipt_path);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertMissing($path);
     }
 }
