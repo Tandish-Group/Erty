@@ -36,7 +36,7 @@
             [$statusLabel, $statusClass] = match ($agent->status) {
                 'active' => ['Active', 'is-active'], 'on_leave' => ['On leave', 'is-leave'], 'terminated' => ['Terminated', 'is-off'], default => ['Inactive', 'is-off'],
             };
-            $typeLabel = ['agency' => 'Agency', 'contractor' => 'Contractor'][$agent->agent_type] ?? 'Employee';
+            $typeLabel = \App\Models\Agent::KINDS[$agent->agent_type] ?? 'Agent';
             $humanize = fn ($value) => filled($value) ? ucfirst(str_replace('_', ' ', (string) $value)) : null;
             $ownCommissionOnly = \App\Services\Agents\AgentProfileService::ownCommissionOnly();
             $canSeeCommission = \App\Services\Agents\AgentProfileService::canSeeCommissionOf($agent);
@@ -52,22 +52,24 @@
             <div class="agent-header-main">
                 <div class="agent-avatar" aria-hidden="true">@if($agent->profile_photo)<img src="{{ $agent->profile_photo }}" alt="">@else{{ $initials }}@endif</div>
                 <div class="agent-identity">
-                    <span class="eyebrow">{{ $typeLabel }}{{ $agent->role?->name ? ' · ' . $agent->role->name : '' }}</span>
+                    <span class="eyebrow">{{ $typeLabel }}</span>
                     <h1>{{ $agent->full_name }} <span class="agent-chip {{ $statusClass }}" data-agent-status><span class="dot" aria-hidden="true"></span>{{ $statusLabel }}</span>@if($agent->user_id)<span class="agent-chip" title="Signs in to {{ config('app.name') }}">Signs in</span>@endif</h1>
                     <ul class="agent-contact">
                         @if($agent->email)<li><a href="mailto:{{ $agent->email }}"><i class="bi bi-envelope" aria-hidden="true"></i>{{ $agent->email }}</a></li>@endif
                         @if($agent->phone)<li><a href="tel:{{ $agent->phone }}"><i class="bi bi-telephone" aria-hidden="true"></i>{{ $agent->phone }}</a></li>@endif
-                        @if($agent->department)<li><i class="bi bi-diagram-3" aria-hidden="true"></i>{{ $agent->department->name }}</li>@endif
-                        @if($agent->workLocation)<li><i class="bi bi-geo-alt" aria-hidden="true"></i>{{ $agent->workLocation->name }}</li>@endif
+                        <li><i class="bi bi-person-badge" aria-hidden="true"></i>{{ \App\Models\Agent::KINDS[$agent->agent_type] ?? ucfirst((string) $agent->agent_type) }}</li>
                         @if($agent->reportsTo)<li><i class="bi bi-people" aria-hidden="true"></i>Reports to&nbsp;<a href="{{ route('agent_management.profile', $agent->reportsTo->profile_route_token) }}">{{ $agent->reportsTo->full_name }}</a></li>@endif
                     </ul>
                 </div>
-                @if($canManageLogin && in_array($agent->status, ['active', 'on_leave'], true))
+                @if($canEdit || ($canManageLogin && in_array($agent->status, ['active', 'on_leave'], true)))
                 <div class="agent-header-actions">
+                    @if($canEdit)<a href="{{ route('agent_management.edit', $agent->profile_route_token) }}" class="btn btn-sm btn-light"><i class="bi bi-pencil me-1" aria-hidden="true"></i>Edit</a>@endif
+                    @if($canManageLogin && in_array($agent->status, ['active', 'on_leave'], true))
                     @if($agent->status === 'active')
                         <button type="button" class="btn btn-sm btn-light-warning" onclick="updateAgentStatus('{{ $encryptedId }}', 'on_leave')">Mark on leave</button>
                     @else
                         <button type="button" class="btn btn-sm btn-light-success" onclick="updateAgentStatus('{{ $encryptedId }}', 'active')">Back from leave</button>
+                    @endif
                     @endif
                 </div>
                 @endif
@@ -157,12 +159,10 @@
                                 ] : ($agent->agent_type === 'contractor' ? [
                                     'Contract' => $humanize($agent->contract_type),
                                     'Contract period' => $agent->contract_start_date ? $agent->contract_start_date->format('j M Y') . ' – ' . ($agent->contract_end_date?->format('j M Y') ?? 'open-ended') : null,
-                                    'Payment terms' => $agent->payment_terms, 'Role' => $agent->role?->name, 'Department' => $agent->department?->name,
+                                    'Payment terms' => $agent->payment_terms,
                                 ] : [
                                     'Employment' => $humanize($agent->employment_type), 'Started' => $agent->start_date?->format('j M Y'),
-                                    'Role' => $agent->role?->name, 'Department' => $agent->department?->name,
                                     'Probation' => $agent->probation_period ? $agent->probation_period . ' months' : null,
-                                    'Reporting manager' => $agent->reportingManager?->name,
                                 ]);
                                 $facts += ['Date of birth' => $agent->date_of_birth?->format('j M Y'), 'Gender' => $humanize($agent->gender), 'National ID' => $agent->national_id, 'Address' => $agent->address];
                                 $facts = array_filter($facts, fn ($v) => filled($v));

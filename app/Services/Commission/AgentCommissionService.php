@@ -46,9 +46,17 @@ class AgentCommissionService
             $inPeriod = $this->entries($agent, $dateFrom, $dateTo)->whereIn('status', [CommissionEntry::EARNED, CommissionEntry::APPROVED, CommissionEntry::PAID])->get();
             $pendingPeriod = $this->entries($agent, $dateFrom, $dateTo)->where('status', CommissionEntry::PENDING)->sum('amount');
 
-            $own = $inPeriod->where('entitlement', 'agent');
+            // Commission on a sub-agent's work paid to this lead or agency (their team is paid through them).
+            $isThrough = fn ($e) => in_array($e->entitlement, ['agent', 'sale'], true) && $e->earned_by_agent_id && (int) $e->earned_by_agent_id !== (int) $agent->id;
+            $through = $inPeriod->filter($isThrough);
+            $mine = $inPeriod->reject($isThrough);
+            $own = $mine->where('entitlement', 'agent');
             $override = $inPeriod->where('entitlement', 'primary_on_delegated');
-            $sales = $inPeriod->where('entitlement', 'sale');
+            $sales = $mine->where('entitlement', 'sale');
+            // This agent's own work whose commission went to their lead or agency.
+            $toLead = $this->window(CommissionEntry::query()->where('earned_by_agent_id', $agent->id)->where('agent_id', '!=', $agent->id)
+                ->where('beneficiary_type', 'agent')->whereIn('entitlement', ['agent', 'sale']), $dateFrom, $dateTo)
+                ->whereIn('status', [CommissionEntry::EARNED, CommissionEntry::APPROVED, CommissionEntry::PAID])->get();
             $ownPayment = $own->where('kind', 'payment');
             $agreement = CommissionAgreement::where('business_id', $agent->created_by)->where('entitlement', 'agent')->where('agent_id', $agent->id)
                 ->activeOn($dateTo)->orderByDesc('effective_from')->first();
@@ -58,6 +66,7 @@ class AgentCommissionService
             $ownCommission = round((float) $own->sum('amount'), 2);
             $overrideCommission = round((float) $override->sum('amount'), 2);
             $salesCommission = round((float) $sales->sum('amount'), 2);
+            $throughCommission = round((float) $through->sum('amount'), 2);
 
             return [
                 'agent_id' => $agent->id,
@@ -80,7 +89,13 @@ class AgentCommissionService
                 'pending_commission' => round((float) $pendingPeriod, 2),
                 'sales_collected' => round((float) $sales->where('kind', 'payment')->sum('basis_amount'), 2),
                 'sales_commission' => $salesCommission,
-                'total_commission' => round($ownCommission + $overrideCommission + $salesCommission, 2),
+                // Team: the lead's part on units given to sub-agents (override), plus sub-agents' commission paid through them.
+                'team_paid_through' => $throughCommission,
+                'team_paid_through_payments' => round((float) $through->where('kind', 'payment')->sum('basis_amount'), 2),
+                'team_commission' => round($overrideCommission + $throughCommission, 2),
+                'paid_to_lead' => round((float) $toLead->sum('amount'), 2),
+                'paid_to_lead_payments' => round((float) $toLead->where('kind', 'payment')->sum('basis_amount'), 2),
+                'total_commission' => round($ownCommission + $overrideCommission + $salesCommission + $throughCommission, 2),
             ];
         });
     }
@@ -111,10 +126,15 @@ class AgentCommissionService
     /** The agent's entries for a period: payment entries collected in it, period entries for it, and reversals made in it. */
     private function entries(Agent $agent, string $from, string $to)
     {
-        return CommissionEntry::query()->where('agent_id', $agent->id)->where('beneficiary_type', 'agent')
-            ->where(fn ($q) => $q
-                ->where(fn ($p) => $p->where('kind', 'payment')->whereDate('collected_on', '>=', $from)->whereDate('collected_on', '<=', $to))
-                ->orWhere(fn ($p) => $p->whereIn('kind', ['period', 'adjustment'])->whereDate('period_to', '>=', $from)->whereDate('period_to', '<=', $to)));
+        return $this->window(CommissionEntry::query()->where('agent_id', $agent->id)->where('beneficiary_type', 'agent'), $from, $to);
+    }
+
+    /** Payment entries collected in the period and period entries for it. */
+    private function window($query, string $from, string $to)
+    {
+        return $query->where(fn ($q) => $q
+            ->where(fn ($p) => $p->where('kind', 'payment')->whereDate('collected_on', '>=', $from)->whereDate('collected_on', '<=', $to))
+            ->orWhere(fn ($p) => $p->whereIn('kind', ['period', 'adjustment'])->whereDate('period_to', '>=', $from)->whereDate('period_to', '<=', $to)));
     }
 
     /**
@@ -129,16 +149,26 @@ class AgentCommissionService
                 ->leftJoin('tenant_profiles as tp', 'tp.id', '=', 'tm.tenant_profile_id')
                 ->leftJoin('tenant_invoices as i', 'i.id', '=', 'commission_entries.invoice_id')
                 ->leftJoin('tenant_invoice_payment_allocations as al', 'al.id', '=', 'commission_entries.allocation_id')
-                ->leftJoin('agents as ag', 'ag.id', '=', 'commission_entries.agent_id')
+                ->leftJoin('agents as w', 'w.id', '=', 'commission_entries.earned_by_agent_id')
+                ->leftJoin('agents as pa', 'pa.id', '=', 'commission_entries.agent_id')
                 ->leftJoin('complexes as c', 'c.id', '=', 'commission_entries.complex_id')
                 ->select('commission_entries.*', 'tm.tenancy_ref', 'tm.complex_name', 'tm.unit_number', 'i.invoice_number', 'al.source as via_source',
-                    'tp.tenant_name', 'tp.business_name', 'tp.tenant_type', 'c.title as property_title')
+                    'tp.tenant_name', 'tp.business_name', 'tp.tenant_type', 'c.title as property_title',
+                    'w.first_name as worker_first', 'w.last_name as worker_last', 'pa.first_name as payee_first', 'pa.last_name as payee_last')
                 ->orderBy('commission_entries.collected_on')->orderBy('commission_entries.id')->get();
 
             $tenant = fn ($l) => $l->tenant_type === 'Business' ? ($l->business_name ?: $l->tenant_name) : $l->tenant_name;
+            // An agency's name is its first_name (AgentSetup), so first + last names everyone.
+            $name = fn ($first, $last) => trim($first . ' ' . $last);
+            $selfName = $agent->display_name ?? trim($agent->first_name . ' ' . $agent->last_name);
+            $through = fn ($l) => in_array($l->entitlement, ['agent', 'sale'], true) && $l->earned_by_agent_id && (int) $l->earned_by_agent_id !== (int) $agent->id;
             $shape = fn ($l) => [
                 'entry_id' => $l->id, 'allocation_id' => $l->allocation_id, 'date' => $l->collected_on, 'tenant' => $tenant($l), 'tenancy_ref' => $l->tenancy_ref,
-                'property' => $l->complex_name ?: $l->property_title, 'unit' => $l->unit_number, 'invoice' => $l->invoice_number, 'agent' => trim($agent->first_name . ' ' . $agent->last_name),
+                'property' => $l->complex_name ?: $l->property_title, 'unit' => $l->unit_number, 'invoice' => $l->invoice_number,
+                // Who did the work (a sub-agent on team lines), who was paid, and which part this line is.
+                'agent' => $l->earned_by_agent_id ? $name($l->worker_first, $l->worker_last) : $selfName,
+                'paid_to' => $name($l->payee_first, $l->payee_last),
+                'part' => $l->entitlement === 'primary_on_delegated' ? 'Lead\'s part' : ($through($l) ? 'Sub-agent\'s, paid through' : 'Own'),
                 'via' => $l->via_source === 'deposit' ? 'Deposit applied' : 'Payment', 'amount' => (float) $l->basis_amount, 'rate' => (float) $l->rate,
                 'commission' => (float) $l->amount, 'paid' => (bool) $l->payout_id, 'status' => $l->status, 'currency' => $l->currency ?: default_currency(),
                 'note' => (is_array($l->breakdown) ? $l->breakdown : json_decode((string) $l->breakdown, true))['note'] ?? null,
@@ -147,10 +177,17 @@ class AgentCommissionService
             $base = fn () => CommissionEntry::query()->where('commission_entries.agent_id', $agent->id)->where('commission_entries.beneficiary_type', 'agent');
             $live = [CommissionEntry::EARNED, CommissionEntry::APPROVED, CommissionEntry::PAID, CommissionEntry::PENDING];
 
-            $own = $lines($base()->where('commission_entries.entitlement', 'agent')->where('commission_entries.kind', 'payment')->whereIn('commission_entries.status', $live)
-                ->whereDate('commission_entries.collected_on', '>=', $dateFrom)->whereDate('commission_entries.collected_on', '<=', $dateTo))->map($shape)->all();
-            $team = $lines($base()->where('commission_entries.entitlement', 'primary_on_delegated')->where('commission_entries.kind', 'payment')->whereIn('commission_entries.status', $live)
-                ->whereDate('commission_entries.collected_on', '>=', $dateFrom)->whereDate('commission_entries.collected_on', '<=', $dateTo))->map($shape)->all();
+            $inWindow = fn ($q) => $q->where('commission_entries.kind', 'payment')->whereIn('commission_entries.status', $live)
+                ->whereDate('commission_entries.collected_on', '>=', $dateFrom)->whereDate('commission_entries.collected_on', '<=', $dateTo);
+            $mineOnly = fn ($q) => $q->where(fn ($w) => $w->whereNull('commission_entries.earned_by_agent_id')->orWhere('commission_entries.earned_by_agent_id', $agent->id));
+            $own = $lines($mineOnly($inWindow($base()->where('commission_entries.entitlement', 'agent'))))->map($shape)->all();
+            // The team: the lead's part on units given to sub-agents, and sub-agents' commission paid through the lead.
+            $team = $lines($inWindow($base()->where(fn ($w) => $w->where('commission_entries.entitlement', 'primary_on_delegated')
+                ->orWhere(fn ($t) => $t->whereIn('commission_entries.entitlement', ['agent', 'sale'])->whereNotNull('commission_entries.earned_by_agent_id')
+                    ->where('commission_entries.earned_by_agent_id', '!=', $agent->id)))))->map($shape)->all();
+            // This agent's own work paid to their lead or agency.
+            $toLead = $lines($inWindow(CommissionEntry::query()->where('commission_entries.earned_by_agent_id', $agent->id)->where('commission_entries.agent_id', '!=', $agent->id)
+                ->where('commission_entries.beneficiary_type', 'agent')->whereIn('commission_entries.entitlement', ['agent', 'sale'])))->map($shape)->all();
             // Sales commission: one line per buyer payment on a house sale.
             $hasSales = CommissionEntry::where('agent_id', $agent->id)->where('entitlement', 'sale')->exists();
             $saleLines = !$hasSales ? [] : CommissionEntry::query()->leftJoin('property_sales as ps', 'ps.id', '=', 'commission_entries.sale_id')
@@ -158,6 +195,7 @@ class AgentCommissionService
                 ->leftJoin('complex_residential_units as hu', 'hu.id', '=', 'commission_entries.unit_id')
                 ->leftJoin('complexes as c', 'c.id', '=', 'commission_entries.complex_id')
                 ->where('commission_entries.agent_id', $agent->id)->where('commission_entries.entitlement', 'sale')->where('commission_entries.kind', 'payment')
+                ->where(fn ($w) => $w->whereNull('commission_entries.earned_by_agent_id')->orWhere('commission_entries.earned_by_agent_id', $agent->id))
                 ->whereIn('commission_entries.status', $live)->whereDate('commission_entries.collected_on', '>=', $dateFrom)->whereDate('commission_entries.collected_on', '<=', $dateTo)
                 ->select('commission_entries.*', 'ps.reference as sale_reference', 'ps.buyer_name', 'ps.price as sale_price', 'sp.receipt_number', 'hu.unit_number', 'c.title as property_title')
                 ->orderBy('commission_entries.collected_on')->orderBy('commission_entries.id')->get()
@@ -174,9 +212,12 @@ class AgentCommissionService
                 ->map(fn ($l) => array_merge($l, ['commission' => abs($l['commission']), 'amount' => abs($l['amount'])]))->all();
 
             $payable = $this->payable($agent, $dateFrom, $dateTo)->get();
-            $dueOwn = round((float) $payable->where('entitlement', 'agent')->where('kind', '!=', 'reversal')->sum('amount'), 2);
-            $dueOverride = round((float) $payable->where('entitlement', 'primary_on_delegated')->where('kind', '!=', 'reversal')->sum('amount'), 2);
-            $dueSales = round((float) $payable->where('entitlement', 'sale')->where('kind', '!=', 'reversal')->sum('amount'), 2);
+            $isThrough = fn ($e) => in_array($e->entitlement, ['agent', 'sale'], true) && $e->earned_by_agent_id && (int) $e->earned_by_agent_id !== (int) $agent->id;
+            $earning = $payable->where('kind', '!=', 'reversal');
+            $dueOwn = round((float) $earning->where('entitlement', 'agent')->reject($isThrough)->sum('amount'), 2);
+            // Team: the lead's part plus what they pass on to their people.
+            $dueOverride = round((float) $earning->where('entitlement', 'primary_on_delegated')->sum('amount') + (float) $earning->filter($isThrough)->sum('amount'), 2);
+            $dueSales = round((float) $earning->where('entitlement', 'sale')->reject($isThrough)->sum('amount'), 2);
             $dueClaw = round(abs((float) $payable->where('kind', 'reversal')->sum('amount')), 2);
 
             return [
@@ -186,6 +227,8 @@ class AgentCommissionService
                 'figures' => $row,
                 'lines' => $own,
                 'override_lines' => $team,
+                'paid_to_lead_lines' => $toLead,
+                'team' => app(\App\Services\Agents\AgentTeams::class)->termsFor($agent, $dateTo, (int) (\App\Services\Agents\AgentProfileService::current()?->id) === (int) $agent->id),
                 'period_lines' => $periodLines,
                 'sale_lines' => $saleLines,
                 'clawbacks' => $clawbacks,
@@ -195,7 +238,7 @@ class AgentCommissionService
                     'clawback' => $dueClaw,
                     'sales' => $dueSales,
                     'total' => round($dueOwn + $dueOverride + $dueSales - $dueClaw, 2),
-                    'rent_collected' => round((float) $payable->where('entitlement', 'agent')->where('kind', 'payment')->sum('basis_amount'), 2),
+                    'rent_collected' => round((float) $payable->where('entitlement', 'agent')->where('kind', 'payment')->reject($isThrough)->sum('basis_amount'), 2),
                 ],
                 'payouts' => AgentCommissionPayout::where('agent_id', $agent->id)->orderByDesc('paid_at')->get(),
             ];

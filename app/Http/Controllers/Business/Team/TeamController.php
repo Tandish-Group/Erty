@@ -48,7 +48,7 @@ class TeamController extends Controller
             ->withCount(['managedComplexes' => fn ($q) => $q->where('complexes.user_id', $ownerId)])
             ->where('is_sub_account', true)->where('main_account_user_id', $ownerId)
             ->orderBy('first_name')->orderBy('last_name')->get();
-        $roles = BusinessRole::forBusiness($ownerId)->withCount('assignedUsers')->orderBy('name')->get();
+        $roles = BusinessRole::forBusiness($ownerId)->with('leadAgent:id,first_name,last_name,company_name,agent_type')->withCount('assignedUsers')->orderBy('name')->get();
         $catalogue = $this->permissions->visibleDefinitions();
         $actor = auth()->user();
         $can = [
@@ -62,6 +62,7 @@ class TeamController extends Controller
             'assignProperties' => $this->permissions->can($actor, 'complex_management', 'assign'),
             'manageAgents' => $this->permissions->can($actor, 'agent_management', 'create') && $this->permissions->can($actor, 'agent_management', 'edit'),
         ];
+        $agentLeads = $can['manageAgents'] ? app(\App\Services\Agents\AgentTeams::class)->leads($ownerId) : collect();
         $templates = collect(config('business_role_templates', []))->map(fn ($t, $key) => ['key' => $key, 'name' => $t['display_name'] ?? $key])->values();
         $actorPermissions = $actor->isBusinessOwner() ? null : $this->permissions->permissionsFor($actor);
         $actorLimited = $actor->limitedToAssignedProperties();
@@ -102,7 +103,7 @@ class TeamController extends Controller
             'limited' => $reach->count(),
         ];
 
-        return view('pages.business.account.team.index', compact('owner', 'members', 'roles', 'catalogue', 'can', 'templates', 'actorPermissions', 'actorLimited', 'assigned', 'hasProperties', 'suggestedAgents', 'reach', 'stats'));
+        return view('pages.business.account.team.index', compact('owner', 'members', 'roles', 'catalogue', 'can', 'templates', 'actorPermissions', 'actorLimited', 'assigned', 'hasProperties', 'suggestedAgents', 'reach', 'stats', 'agentLeads'));
     }
 
     /** Property search for the "Properties they manage" picker (20 per page, Select2 format). */
@@ -144,6 +145,12 @@ class TeamController extends Controller
             'complex_ids.*' => 'integer',
             'agent_mode' => 'nullable|in:none,create,link',
             'agent_id' => 'nullable|required_if:agent_mode,link|integer',
+            // A new agent profile: kind, and either their own team (rate and default split) or the lead they work under.
+            'agent_kind' => 'nullable|in:employee,contractor',
+            'agent_has_team' => 'nullable|boolean',
+            'agent_lead_id' => 'nullable|integer',
+            'agent_override_rate' => 'nullable|required_if:agent_has_team,true|numeric|min:0|max:100',
+            'agent_team_split_pct' => 'nullable|numeric|min:0|max:100',
         ], ['email.unique' => 'This email address already has an account.']);
 
         $role = BusinessRole::forBusiness(business_owner_id())->findOrFail($data['business_role_id']);
@@ -173,6 +180,12 @@ class TeamController extends Controller
             'complex_ids.*' => 'integer',
             'agent_mode' => 'nullable|in:none,create,link',
             'agent_id' => 'nullable|required_if:agent_mode,link|integer',
+            // A new agent profile: kind, and either their own team (rate and default split) or the lead they work under.
+            'agent_kind' => 'nullable|in:employee,contractor',
+            'agent_has_team' => 'nullable|boolean',
+            'agent_lead_id' => 'nullable|integer',
+            'agent_override_rate' => 'nullable|required_if:agent_has_team,true|numeric|min:0|max:100',
+            'agent_team_split_pct' => 'nullable|numeric|min:0|max:100',
         ]);
 
         $role = BusinessRole::forBusiness(business_owner_id())->findOrFail($data['business_role_id']);
@@ -215,11 +228,32 @@ class TeamController extends Controller
             $this->assignments->setForMember($member, $data['complex_ids']);
         }
         match ($data['agent_mode'] ?? null) {
-            'create' => $this->agents->ensureFor($member->fresh()),
+            'create' => $this->configureAgent($this->agents->ensureFor($member->fresh()), $data),
             'link' => $this->agents->link($member->fresh(), \App\Models\Agent::where('created_by', business_owner_id())->findOrFail($data['agent_id'])),
             'none' => $this->agents->release($member),
             default => null,
         };
+    }
+
+    /** The agent settings chosen with "create an agent profile": kind, and their own team or their lead's. */
+    private function configureAgent(\App\Models\Agent $agent, array $data): \App\Models\Agent
+    {
+        if (!array_key_exists('agent_kind', $data) && !array_key_exists('agent_has_team', $data)) {
+            return $agent;
+        }
+        $hasTeam = !empty($data['agent_has_team']);
+        $leadId = $hasTeam ? null : ((int) ($data['agent_lead_id'] ?? 0) ?: null);
+        app(\App\Services\Agents\AgentTeams::class)->assertPlacement($agent, $leadId, $hasTeam);
+        $agent->forceFill([
+            'agent_type' => $data['agent_kind'] ?? $agent->agent_type,
+            'has_team' => $hasTeam,
+            'reports_to_agent_id' => $leadId,
+            'override_rate' => $hasTeam ? (float) ($data['agent_override_rate'] ?? 0) : $agent->override_rate,
+            'team_split_pct' => $hasTeam ? (float) ($data['agent_team_split_pct'] ?? 50) : $agent->team_split_pct,
+            'team_model' => $hasTeam && $agent->has_team ? $agent->team_model : 'shared',
+        ])->save();
+
+        return $agent;
     }
 
     public function resendInvite(int $id)

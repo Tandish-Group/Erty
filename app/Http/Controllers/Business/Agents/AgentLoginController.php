@@ -62,10 +62,15 @@ class AgentLoginController extends Controller
         $email = $agent->agent_type === 'agency' ? ($agent->contact_person_email ?: $agent->email) : $agent->email;
         $role = BusinessRole::forBusiness(business_owner_id())->findOrFail($data['business_role_id']);
 
-        $member = DB::transaction(function () use ($agent, $email, $role, $invitations, $agents) {
+        // An agency signs in as its contact person.
+        [$first, $last] = $agent->agent_type === 'agency' && filled($agent->contact_person_name)
+            ? array_pad(explode(' ', trim($agent->contact_person_name), 2), 2, '')
+            : [$agent->first_name, $agent->last_name];
+
+        $member = DB::transaction(function () use ($agent, $email, $role, $invitations, $agents, $first, $last) {
             $member = $invitations->invite([
-                'first_name' => $agent->first_name,
-                'last_name' => $agent->last_name,
+                'first_name' => $first,
+                'last_name' => $last,
                 'email' => $email,
                 'mobile' => $agent->phone ?: ($agent->contact_person_phone ?: '-'),
             ], $role);

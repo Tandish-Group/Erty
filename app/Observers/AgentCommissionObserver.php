@@ -16,7 +16,7 @@ class AgentCommissionObserver
     public function saved(Agent $agent): void
     {
         $hasTerms = $agent->commission_type || (float) $agent->override_rate > 0;
-        if (($agent->wasRecentlyCreated && $hasTerms) || (!$agent->wasRecentlyCreated && $agent->wasChanged(['commission_type', 'commission_rate', 'override_rate']))) {
+        if (($agent->wasRecentlyCreated && $hasTerms) || (!$agent->wasRecentlyCreated && $agent->wasChanged(['commission_type', 'commission_rate', 'override_rate', 'has_team', 'team_split_pct', 'team_model']))) {
             app(CommissionAgreementService::class)->syncFromAgent($agent);
         }
         if ($agent->wasChanged('is_active') && !$agent->is_active) {

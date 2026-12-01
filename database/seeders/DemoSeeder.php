@@ -6,9 +6,6 @@ use App\Http\Controllers\Business\Properties\ComplexController;
 use App\Http\Controllers\Business\Properties\ComplexWorkflowController;
 use App\Http\Controllers\Business\Properties\CommercialUnitController;
 use App\Models\Agent;
-use App\Models\AgentDepartment;
-use App\Models\AgentRole;
-use App\Models\AgentWorkLocation;
 use App\Models\CommercialUnit;
 use App\Models\Complex;
 use App\Models\ComplexHistory;
@@ -114,16 +111,11 @@ class DemoSeeder extends Seeder
     /** @return Agent[] keyed by first name */
     private function agents(): array
     {
-        $department = AgentDepartment::forceCreate(['name' => 'Leasing', 'description' => 'Letting and tenant placement', 'created_by' => $this->owner->id, 'is_active' => true]);
-        $role = AgentRole::forceCreate(['name' => 'Leasing agent', 'level' => 'mid', 'department_id' => $department->id, 'created_by' => $this->owner->id, 'is_active' => true]);
-        $office = AgentWorkLocation::forceCreate(['name' => 'Westlands office', 'type' => 'office', 'city' => 'Nairobi', 'country' => 'Kenya', 'created_by' => $this->owner->id, 'is_active' => true]);
-
         $agents = [];
         foreach ([['Wanjiku', 'Mwangi', 'wanjiku.agent@demo.erty.test'], ['Otieno', 'Ouma', 'otieno.agent@demo.erty.test']] as [$first, $last, $email]) {
             $agents[$first] = Agent::forceCreate([
                 'first_name' => $first, 'last_name' => $last, 'email' => $email, 'phone' => '07' . random_int(10000000, 99999999),
                 'agent_type' => 'employee', 'employment_type' => 'full_time', 'start_date' => now()->subYear()->toDateString(),
-                'department_id' => $department->id, 'role_id' => $role->id, 'work_location_id' => $office->id,
                 'commission_type' => 'sales_value', 'commission_rate' => 5, 'status' => 'active', 'is_active' => true,
                 'created_by' => $this->owner->id,
             ]);

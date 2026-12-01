@@ -43,11 +43,12 @@ class CommissionPeriodService
                 $match = fn ($q) => $q->where('business_id', $businessId)->where('agreement_id', $agreement->id)
                     ->where('beneficiary_type', $bucket['beneficiary'])->where('entitlement', $bucket['entitlement'])
                     ->whereDate('period_from', $from)->whereDate('period_to', $to)
-                    ->when($bucket['agent_id'], fn ($w) => $w->where('agent_id', $bucket['agent_id']), fn ($w) => $w->whereNull('agent_id'));
+                    ->when($bucket['agent_id'], fn ($w) => $w->where('agent_id', $bucket['agent_id']), fn ($w) => $w->whereNull('agent_id'))
+                    ->when($bucket['earned_by'] && $bucket['earned_by'] !== $bucket['agent_id'], fn ($w) => $w->where('earned_by_agent_id', $bucket['earned_by']));
 
                 $existing = CommissionEntry::query()->where('kind', 'period')->tap($match)->first();
                 $fields = [
-                    'business_id' => $businessId, 'kind' => 'period', 'beneficiary_type' => $bucket['beneficiary'], 'agent_id' => $bucket['agent_id'],
+                    'business_id' => $businessId, 'kind' => 'period', 'beneficiary_type' => $bucket['beneficiary'], 'agent_id' => $bucket['agent_id'], 'earned_by_agent_id' => $bucket['earned_by'],
                     'entitlement' => $bucket['entitlement'], 'funding' => $bucket['beneficiary'] === 'agent' ? $agreement->funding : null,
                     'complex_id' => $bucket['complex_ids'] === [] ? null : (count($bucket['complex_ids']) === 1 ? $bucket['complex_ids'][0] : null),
                     'agreement_id' => $agreement->id, 'method' => $agreement->method, 'rate' => $breakdown['rate'] ?? $agreement->rate,
@@ -87,7 +88,8 @@ class CommissionPeriodService
             CommissionEntry::where('business_id', $businessId)->where('kind', 'period')->where('status', CommissionEntry::PENDING)
                 ->whereDate('period_from', $from)->whereDate('period_to', $to)->get()
                 ->each(function (CommissionEntry $entry) use ($seen) {
-                    $key = $entry->agreement_id . '|' . $entry->beneficiary_type . '|' . $entry->entitlement . '|' . ($entry->agent_id ?: 0);
+                    $worker = $entry->beneficiary_type === 'agent' && $entry->entitlement === 'agent' ? ($entry->earned_by_agent_id ?: $entry->agent_id) : null;
+                    $key = $entry->agreement_id . '|' . $entry->beneficiary_type . '|' . $entry->entitlement . '|' . ($entry->agent_id ?: 0) . '|' . ($worker ?: 0);
                     if (!in_array($key, $seen, true)) {
                         $entry->delete();
                     }
@@ -107,9 +109,15 @@ class CommissionPeriodService
     private function buckets(int $businessId, string $from, string $to): array
     {
         $buckets = [];
-        $add = function (CommissionAgreement $agreement, string $beneficiary, ?int $agentId, string $entitlement, object $allocation, object $tenancy, ?int $complexId) use (&$buckets) {
-            $key = $agreement->id . '|' . $beneficiary . '|' . $entitlement . '|' . ($agentId ?: 0);
-            $buckets[$key] ??= ['agreement' => $agreement, 'beneficiary' => $beneficiary, 'agent_id' => $agentId, 'entitlement' => $entitlement,
+        $teams = app(\App\Services\Agents\AgentTeams::class);
+        $add = function (CommissionAgreement $agreement, string $beneficiary, ?int $agentId, string $entitlement, object $allocation, object $tenancy, ?int $complexId) use (&$buckets, $teams) {
+            // A team paid through its agency or lead: the lead receives what the sub-agent earned; one entry per worker.
+            $worker = $beneficiary === 'agent' && $entitlement === 'agent' ? $agentId : null;
+            if ($worker) {
+                $agentId = $teams->payeeFor($agentId, $allocation->allocation_date);
+            }
+            $key = $agreement->id . '|' . $beneficiary . '|' . $entitlement . '|' . ($agentId ?: 0) . '|' . ($worker ?: 0);
+            $buckets[$key] ??= ['agreement' => $agreement, 'beneficiary' => $beneficiary, 'agent_id' => $agentId, 'earned_by' => $worker, 'entitlement' => $entitlement,
                 'basis' => 0.0, 'tenancies' => [], 'complex_ids' => [], 'allocations' => 0, 'currency' => $tenancy->currency ?: default_currency()];
             $buckets[$key]['basis'] = round($buckets[$key]['basis'] + (float) $allocation->allocated_amount, 2);
             $buckets[$key]['tenancies'][$tenancy->id] = true;

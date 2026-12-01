@@ -65,12 +65,12 @@ class AgentCommissionController extends Controller
 
         return response()->streamDownload(function () use ($lines) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Entry', 'Kind', 'Date', 'Period', 'Beneficiary', 'Agent', 'Entitlement', 'Funding', 'Property', 'Unit', 'Tenant', 'Tenancy', 'Invoice',
+            fputcsv($out, ['Entry', 'Kind', 'Date', 'Period', 'Beneficiary', 'Agent (paid)', 'Work by (sub-agent)', 'Entitlement', 'Funding', 'Property', 'Unit', 'Tenant', 'Tenancy', 'Invoice',
                 'Rental period', 'Agreement', 'Method', 'Rate %', 'Rent', 'Commission', 'Currency', 'Status', 'Payout', 'Reverses entry']);
             $lines->chunk(500, function ($chunk) use ($out) {
                 foreach ($chunk as $l) {
                     fputcsv($out, [$l->id, $l->kind, optional($l->collected_on)->toDateString(), $l->period_from ? $l->period_from->toDateString() . ' – ' . $l->period_to->toDateString() : '',
-                        $l->beneficiary_type, trim($l->agent_first . ' ' . $l->agent_last), $l->entitlement, $l->funding, $l->property, $l->unit_number, $l->tenant_type === 'Business' ? ($l->business_name ?: $l->tenant_name) : $l->tenant_name,
+                        $l->beneficiary_type, trim($l->agent_first . ' ' . $l->agent_last), $l->earned_by_agent_id && (int) $l->earned_by_agent_id !== (int) $l->agent_id ? trim($l->worker_first . ' ' . $l->worker_last) : '', $l->entitlement, $l->funding, $l->property, $l->unit_number, $l->tenant_type === 'Business' ? ($l->business_name ?: $l->tenant_name) : $l->tenant_name,
                         $l->tenancy_ref, $l->invoice_number, $l->rental_period, $l->agreement_name ?: ($l->breakdown['agreement'] ?? ''), $l->method, $l->rate, $l->basis_amount, $l->amount,
                         $l->currency, $l->status, $l->payout_id, $l->reverses_entry_id]);
                 }
@@ -86,7 +86,7 @@ class AgentCommissionController extends Controller
         $businessId = business_owner_id();
         $data = $request->validate([
             'replaces_id' => ['nullable', 'integer'],
-            'entitlement' => ['required', Rule::in(CommissionAgreement::ENTITLEMENTS)],
+            'entitlement' => ['required', Rule::in(array_diff(CommissionAgreement::ENTITLEMENTS, ['team_share']))],
             'scope' => ['required', Rule::in(CommissionAgreement::SCOPES)],
             'complex_id' => ['nullable', 'integer', 'required_if:scope,property,agent_property,unit'],
             'agent_id' => ['nullable', 'integer', 'required_if:scope,agent,agent_property'],

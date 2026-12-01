@@ -161,9 +161,20 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         // A matching unlinked agent (same email) is the likely choice.
         if (!agent && member?.suggested_agent) agentMode.value = 'link';
-        agentLinkBox.hidden = agentMode.value !== 'link';
+        updateAgentBoxes();
     }
-    agentMode?.addEventListener('change', () => { agentLinkBox.hidden = agentMode.value !== 'link'; });
+    const agentCreateBox = memberForm?.querySelector('[data-agent-create]');
+    const agentHasTeam = memberForm?.querySelector('[data-agent-has-team]');
+    function updateAgentBoxes() {
+        if (agentLinkBox) agentLinkBox.hidden = agentMode.value !== 'link';
+        if (agentCreateBox) agentCreateBox.hidden = agentMode.value !== 'create';
+        if (agentHasTeam) {
+            memberForm.querySelector('[data-agent-team-fields]').hidden = !agentHasTeam.checked;
+            memberForm.querySelector('[data-agent-lead-field]').hidden = agentHasTeam.checked;
+        }
+    }
+    agentMode?.addEventListener('change', updateAgentBoxes);
+    agentHasTeam?.addEventListener('change', updateAgentBoxes);
 
     function setProperties(list) {
         if (!propertySelect) return;
@@ -217,6 +228,16 @@ document.addEventListener('DOMContentLoaded', function () {
             if (agentMode.value === 'link') {
                 payload.agent_id = Number(agentSearch?.value || 0);
                 if (!payload.agent_id) { showError(memberForm, 'Choose the agent to link.'); return; }
+            }
+            if (agentMode.value === 'create' && agentCreateBox) {
+                payload.agent_kind = memberForm.querySelector('[data-agent-kind]').value;
+                payload.agent_has_team = agentHasTeam.checked;
+                if (agentHasTeam.checked) {
+                    payload.agent_override_rate = Number(memberForm.querySelector('[data-agent-override]').value || 0);
+                    payload.agent_team_split_pct = Number(memberForm.querySelector('[data-agent-split]').value || 50);
+                } else {
+                    payload.agent_lead_id = Number(memberForm.querySelector('[data-agent-lead]').value || 0) || null;
+                }
             }
         }
         const submit = memberForm.querySelector('[data-submit]');

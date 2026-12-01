@@ -34,15 +34,31 @@
     </div>
     <div class="card-body pt-2">
         <div class="row g-4 mb-4">
-            <div class="col-6 col-lg-3"><div class="border border-dashed rounded p-4 h-100"><div class="text-muted fs-8 fw-semibold">Commission</div><div class="fs-3 fw-bold text-primary" data-commission-amount>{{ $money($commission['total_commission'] ?? $commission['default_commission']) }}</div>@if(($commission['override_commission'] ?? 0) > 0)<div class="text-muted fs-8">{{ $money($commission['default_commission']) }} own + {{ $money($commission['override_commission']) }} on delegated units</div>@endif</div></div>
+            <div class="col-6 col-lg-3"><div class="border border-dashed rounded p-4 h-100"><div class="text-muted fs-8 fw-semibold">Commission</div><div class="fs-3 fw-bold text-primary" data-commission-amount>{{ $money($commission['total_commission'] ?? $commission['default_commission']) }}</div>@if(($commission['team_commission'] ?? 0) > 0)<div class="text-muted fs-8">{{ $money($commission['default_commission'] + ($commission['sales_commission'] ?? 0)) }} own + {{ $money($commission['team_commission']) }} team</div>@endif</div></div>
             <div class="col-6 col-lg-3"><div class="border border-dashed rounded p-4 h-100"><div class="text-muted fs-8 fw-semibold">Rent collected on credited tenancies</div><div class="fs-4 fw-bold">{{ $money($commission['total_payments']) }}</div></div></div>
             <div class="col-6 col-lg-3"><div class="border border-dashed rounded p-4 h-100"><div class="text-muted fs-8 fw-semibold">Paying tenancies</div><div class="fs-4 fw-bold">{{ number_format($commission['tenant_count']) }}</div></div></div>
             <div class="col-6 col-lg-3"><div class="border border-dashed rounded p-4 h-100"><div class="text-muted fs-8 fw-semibold">Property expenses in period</div><div class="fs-4 fw-bold">{{ $money($commission['total_expenses']) }}</div></div></div>
         </div>
-        @if(($commission['override_rate'] ?? 0) > 0 || ($commission['override_payments'] ?? 0) > 0)
+        @php $terms = isset($agent) ? app(\App\Services\Agents\AgentTeams::class)->termsFor($agent, $period['to'], (int) (\App\Services\Agents\AgentProfileService::current()?->id) === (int) $agent->id) : null; @endphp
+        @if(($commission['override_rate'] ?? 0) > 0 || ($commission['override_payments'] ?? 0) > 0 || ($commission['team_paid_through'] ?? 0) > 0)
         <div class="border rounded p-4 mb-4" data-commission-override>
-            <div class="fw-semibold fs-7 mb-1">On units delegated to sub-agents</div>
-            <div class="fs-7 text-muted">{{ rtrim(rtrim(number_format((float) $commission['override_rate'], 2), '0'), '.') }}% of {{ $money($commission['override_payments']) }} collected on units this agent delegated, on properties where they are primary manager = <strong class="text-dark">{{ $money($commission['override_commission']) }}</strong>.</div>
+            <div class="fw-semibold fs-7 mb-1">On units given to sub-agents</div>
+            <div class="fs-7 text-muted">
+                @if($terms && $terms['role'] === 'lead' && $terms['shared'])
+                    The {{ rtrim(rtrim(number_format((float) $commission['override_rate'], 2), '0'), '.') }}% team rate on {{ $money($commission['override_payments']) }} collected, less each sub-agent's share: their part = <strong class="text-dark">{{ $money($commission['override_commission']) }}</strong>.
+                @else
+                    {{ rtrim(rtrim(number_format((float) $commission['override_rate'], 2), '0'), '.') }}% of {{ $money($commission['override_payments']) }} collected on units this agent gave sub-agents, on properties where they are primary manager = <strong class="text-dark">{{ $money($commission['override_commission']) }}</strong>.
+                @endif
+                @if(($commission['team_paid_through'] ?? 0) > 0)
+                    <br>Sub-agents' commission paid through them to pass on: <strong class="text-dark">{{ $money($commission['team_paid_through']) }}</strong> on {{ $money($commission['team_paid_through_payments']) }} collected.
+                @endif
+            </div>
+        </div>
+        @endif
+        @if(($commission['paid_to_lead'] ?? 0) > 0)
+        <div class="border rounded p-4 mb-4" data-commission-paid-to-lead>
+            <div class="fw-semibold fs-7 mb-1">Paid to {{ $terms['lead'] ?? 'their lead' }}</div>
+            <div class="fs-7 text-muted">This agent earned <strong class="text-dark">{{ $money($commission['paid_to_lead']) }}</strong> on {{ $money($commission['paid_to_lead_payments']) }} collected; it is paid to {{ $terms['lead'] ?? 'their lead or agency' }}, who pays them.</div>
         </div>
         @endif
         @include('pages.business.agents.partials.commission-explanation')

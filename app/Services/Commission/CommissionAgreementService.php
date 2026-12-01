@@ -117,15 +117,20 @@ class CommissionAgreementService
                 'tiers' => $method === 'tiered' ? $agent->commissionTiers->sortBy('min_value')->map(fn ($t) => ['min' => (float) $t->min_value, 'max' => $t->max_value === null ? null : (float) $t->max_value, 'rate' => (float) $t->rate])->values()->all() : null,
                 'sharing' => 'separate',
             ] : null,
+            // A lead with a team shares one rate with the sub-agent on each unit they hand over (the sub-agent's part
+            // is their split, AgentTeams::splitFor); other primary managers earn a separate override.
             'primary_on_delegated' => (float) $agent->override_rate > 0
-                ? ['method' => 'percent_collected', 'rate' => (float) $agent->override_rate, 'flat_amount' => null, 'tiers' => null, 'sharing' => 'separate'] : null,
+                ? ['method' => 'percent_collected', 'rate' => (float) $agent->override_rate, 'flat_amount' => null, 'tiers' => null,
+                    'sharing' => $agent->has_team && $agent->team_model !== 'override' ? 'share_of_pool' : 'separate',
+                    'sub_share_pct' => $agent->has_team && $agent->team_model !== 'override' ? (float) $agent->team_split_pct : null] : null,
         ];
 
         foreach ($wanted as $entitlement => $terms) {
             $current = CommissionAgreement::where('business_id', $agent->created_by)->where('scope', 'agent')->where('agent_id', $agent->id)
                 ->where('entitlement', $entitlement)->whereNull('effective_to')->latest('effective_from')->latest('id')->first();
             $same = $current && $terms && $current->method === $terms['method'] && abs((float) $current->rate - $terms['rate']) < 0.0005
-                && (float) $current->flat_amount === (float) $terms['flat_amount'] && ($current->tiers ?: null) == ($terms['tiers'] ?: null);
+                && (float) $current->flat_amount === (float) $terms['flat_amount'] && ($current->tiers ?: null) == ($terms['tiers'] ?: null)
+                && ($current->sharing ?: 'separate') === ($terms['sharing'] ?? 'separate') && abs((float) $current->sub_share_pct - (float) ($terms['sub_share_pct'] ?? 0)) < 0.005;
             if ($same || (!$current && !$terms)) {
                 continue;
             }

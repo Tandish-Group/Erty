@@ -160,6 +160,7 @@
                                     <h3 class="fs-5 mb-0"><span class="badge badge-light-{{ $role->color }} fs-6">{{ $role->name }}</span></h3>
                                     @unless($role->is_active)<span class="badge badge-light-secondary">Inactive</span>@endunless
                                 </div>
+                                @if($role->agent_id)<div class="fs-8 mb-2"><span class="badge badge-light-info"><i class="fas fa-users me-1" aria-hidden="true"></i>Team role of {{ $role->leadAgent?->display_name ?? 'a lead agent' }}</span></div>@endif
                                 <p class="text-muted fs-7 flex-grow-1">{{ $role->description }}</p>
                                 <div class="mb-2">@if($role->limitedToAssignedProperties())<span class="badge badge-light-warning" data-role-scope>Assigned properties only</span>@else<span class="badge badge-light" data-role-scope>All properties</span>@endif</div>
                                 <div class="fs-7 mb-4"><strong>{{ $role->assigned_users_count }}</strong> {{ \Illuminate\Support\Str::plural('person', $role->assigned_users_count) }} · {{ collect($role->permissions ?? [])->flatten()->count() }} permissions</div>
@@ -266,7 +267,27 @@
                             <label class="form-label fs-7 mb-1" for="member-agent-search">Agent to link</label>
                             <select class="form-select" id="member-agent-search" data-agent-search data-url="{{ route('agents.search') }}" data-placeholder="Search agents without a sign-in"></select>
                         </div>
-                        <div class="form-text">Agents can have leads and follow-up tasks assigned to them, see them under My tasks, and see their commission on My agent dashboard.</div>
+                        <div class="mt-3" data-agent-create hidden>
+                            <label class="form-label fs-7 mb-1" for="member-agent-kind">Kind</label>
+                            <select class="form-select form-select-sm mb-2" id="member-agent-kind" data-agent-kind>
+                                <option value="employee">Staff agent</option><option value="contractor">Independent agent</option>
+                            </select>
+                            <label class="form-check fs-7 mb-2"><input class="form-check-input" type="checkbox" data-agent-has-team> <span class="form-check-label">Has sub-agents (adds and manages their own team when signed in)</span></label>
+                            <div data-agent-team-fields hidden>
+                                <label class="form-label fs-8 mb-1" for="member-agent-override">Commission on their team's units (%)</label>
+                                <input class="form-control form-control-sm mb-2" type="number" min="0" max="100" step="0.01" id="member-agent-override" data-agent-override value="0">
+                                <label class="form-label fs-8 mb-1" for="member-agent-split">Sub-agents' share by default (%)</label>
+                                <input class="form-control form-control-sm mb-2" type="number" min="0" max="100" step="0.01" id="member-agent-split" data-agent-split value="50">
+                            </div>
+                            <div data-agent-lead-field>
+                                <label class="form-label fs-8 mb-1" for="member-agent-lead">Sub-agent of</label>
+                                <select class="form-select form-select-sm" id="member-agent-lead" data-agent-lead>
+                                    <option value="">No one</option>
+                                    @foreach($agentLeads as $lead)<option value="{{ $lead->id }}">{{ $lead->display_name }}</option>@endforeach
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-text">Agents can have leads and follow-up tasks assigned to them, see them under My tasks, and see their commission on My agent dashboard. Commission and HR details are on their agent profile.</div>
                     </div>
                     @endif
                 </div>

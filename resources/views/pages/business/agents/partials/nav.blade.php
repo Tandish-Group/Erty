@@ -4,7 +4,6 @@
         ['/agents', 'Directory', request()->is('agents') || request()->is('agents/profile/*') || request()->is('agents/onboarding'), 'agent_management'],
         ['/agents/tasks', 'Tasks', request()->is('agents/tasks*') || request()->is('agents/lead-tasks/*'), 'task_management'],
         ['/agents/commissions', 'Commissions', request()->is('agents/commissions*'), 'agent_management'],
-        ['/agents/settings', 'Preconfiguration', request()->is('agents/settings*'), 'agent_management'],
     ];
 @endphp
 <nav class="d-flex flex-wrap gap-2 mb-6" aria-label="Agents section" data-agents-nav>

@@ -122,7 +122,7 @@ class TeamAccessTest extends TestCase
     {
         $plain = $this->staff(['tenant_management' => ['view']]);
         $this->assertSame('passed', $this->hit($plain, 'GET', 'my-agent')->getContent(), 'every sign-in can open their own agent dashboard');
-        foreach ([['GET', 'agents'], ['GET', 'agents/commissions'], ['GET', 'agents/settings'], ['GET', 'agents/data']] as [$method, $uri]) {
+        foreach ([['GET', 'agents'], ['GET', 'agents/commissions'], ['GET', 'agents/data']] as [$method, $uri]) {
             $this->assertSame(403, $this->hit($plain, $method, $uri)->getStatusCode(), "$method $uri needs the Agents permission");
         }
         $viewer = $this->staff(['agent_management' => ['view']]);

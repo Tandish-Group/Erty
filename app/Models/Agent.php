@@ -37,12 +37,8 @@ class Agent extends Model
         'business_registration_number',
         
         // Employment Details
-        'department_id',
-        'role_id',
         'employment_type',
         'start_date',
-        'reporting_manager_id',
-        'work_location_id',
         'probation_period',
         'contract_end_date',
         'contract_start_date',
@@ -83,6 +79,9 @@ class Agent extends Model
         'user_id',
         'reports_to_agent_id',
         'override_rate',
+        'has_team',
+        'team_split_pct',
+        'team_model',
     ];
 
     protected $casts = [
@@ -101,6 +100,8 @@ class Agent extends Model
         'permissions' => 'array',
         'is_active' => 'boolean',
         'override_rate' => 'decimal:2',
+        'has_team' => 'boolean',
+        'team_split_pct' => 'decimal:2',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
         'deleted_at' => 'datetime'
@@ -179,10 +180,6 @@ class Agent extends Model
         return $this->hasMany(Agent::class, 'reports_to_agent_id');
     }
 
-    public function department()
-    {
-        return $this->belongsTo(AgentDepartment::class, 'department_id');
-    }
 
     public function commissionTiers()
     {
@@ -194,20 +191,8 @@ class Agent extends Model
         return $this->hasMany(Complex::class, 'assigned_agent_id');
     }
 
-    public function role()
-    {
-        return $this->belongsTo(AgentRole::class, 'role_id');
-    }
 
-    public function workLocation()
-    {
-        return $this->belongsTo(AgentWorkLocation::class, 'work_location_id');
-    }
 
-    public function reportingManager()
-    {
-        return $this->belongsTo(User::class, 'reporting_manager_id');
-    }
 
     public function creator()
     {
@@ -219,16 +204,34 @@ class Agent extends Model
         return $this->belongsTo(User::class, 'updated_by');
     }
 
+    /** How a lead's commission on their team's units works. */
+    public const TEAM_MODELS = [
+        'shared' => 'Shared with the sub-agent',
+        'override' => 'On top of the sub-agent\'s own',
+    ];
+
+    /** Whether the lead shares one rate with their sub-agents (rather than earning on top of theirs). */
+    public function sharesWithTeam(): bool
+    {
+        return (bool) $this->has_team && $this->team_model !== 'override';
+    }
+
+    /** The kinds of agent, as stored in agent_type. */
+    public const KINDS = ['employee' => 'Staff agent', 'contractor' => 'Independent agent', 'agency' => 'Agency'];
+
     // Accessors
     public function getFullNameAttribute()
     {
-        return "{$this->first_name} {$this->last_name}";
+        if ($this->agent_type === 'agency' && $this->company_name) {
+            return $this->company_name;
+        }
+        return trim("{$this->first_name} {$this->last_name}");
     }
 
     public function getDisplayNameAttribute()
     {
         if ($this->agent_type === 'agency') {
-            return $this->company_name ?? $this->full_name;
+            return $this->company_name ?: $this->full_name;
         }
         return $this->full_name;
     }

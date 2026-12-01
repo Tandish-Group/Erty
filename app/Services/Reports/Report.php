@@ -42,6 +42,12 @@ abstract class Report
         return false;
     }
 
+    /** A personal report (one's own statement): whoever may open it may also download it. */
+    public function selfService(): bool
+    {
+        return false;
+    }
+
     abstract public function build(ReportFilters $filters, User $user): ReportResult;
 
     public function allows(User $user): bool

@@ -107,7 +107,10 @@ class CommissionLedgerService
                 $shareUsable = $share && $share->method === 'percent_collected' && $share->appliesTo($invoiceKind);
 
                 if ($shareUsable && $share->sharing === 'share_of_pool') {
-                    $subPct = max(0, min(100, (float) $share->sub_share_pct));
+                    // A lead's own sub-agent gets the share the lead set for them; anyone else the pool's default.
+                    $teamSplit = (int) \App\Models\Agent::withTrashed()->whereKey($agentId)->value('reports_to_agent_id') === (int) $primary
+                        ? app(\App\Services\Agents\AgentTeams::class)->splitFor($agentId, $date) : null;
+                    $subPct = max(0, min(100, (float) ($teamSplit ?? $share->sub_share_pct)));
                     $subRate = round($share->rate * $subPct / 100, 3);
                     $agentRows[] = $this->row($base, 'agent', $agentId, 'agent', $share, $subRate, round($amount * $subRate / 100, 2), $share->funding, ['pool_rate' => $share->rate, 'sub_share_pct' => $subPct]);
                     $agentRows[] = $this->row($base, 'agent', $primary, 'primary_on_delegated', $share, round($share->rate - $subRate, 3), round($amount * ($share->rate - $subRate) / 100, 2), $share->funding, ['pool_rate' => $share->rate, 'sub_share_pct' => $subPct]);
@@ -121,6 +124,14 @@ class CommissionLedgerService
                     }
                 }
             }
+
+            // Every agent entry here is about one person's work: the agent responsible for the unit.
+            foreach ($agentRows as &$r) {
+                $r['earned_by_agent_id'] = $agentId;
+            }
+            unset($r);
+            // A team paid through its lead or agency: the lead receives what the sub-agent earned.
+            $agentRows = $this->payThroughLeads($agentRows, $date);
 
             // Funding: out of the company's fee by default; flag what cannot be.
             $fromFee = 0.0;
@@ -232,15 +243,17 @@ class CommissionLedgerService
                 return 0;
             }
             $primary = $this->history->primaryOn((int) $sale->complex_id, $date);
+            // A team paid through its agency or lead: they receive what their sub-agent earned on the sale.
+            [$payee] = $this->payThroughLeads([['beneficiary_type' => 'agent', 'agent_id' => (int) $sale->agent_id, 'entitlement' => 'sale', 'breakdown' => []]], $date);
             // forceCreate: every column is set here on purpose (the guarded-column list is cached per process).
             CommissionEntry::forceCreate([
-                'business_id' => (int) $sale->business_id, 'kind' => 'payment', 'beneficiary_type' => 'agent', 'agent_id' => (int) $sale->agent_id,
+                'business_id' => (int) $sale->business_id, 'kind' => 'payment', 'beneficiary_type' => 'agent', 'agent_id' => (int) $payee['agent_id'], 'earned_by_agent_id' => (int) $sale->agent_id,
                 'entitlement' => 'sale', 'funding' => 'additional_cost', 'complex_id' => (int) $sale->complex_id,
                 'unit_type' => 'residential', 'unit_id' => (int) $sale->residential_unit_id, 'sale_id' => $sale->id, 'sale_payment_id' => $payment->id,
                 'collected_on' => $date->toDateString(), 'primary_agent_id' => $primary, 'management_type' => $primary ? 'individual' : 'company',
                 'agreement_id' => $agreement->id, 'method' => $agreement->method, 'rate' => $rate, 'basis_amount' => $amount, 'amount' => $earned,
                 'currency' => $sale->currency ?: default_currency(), 'status' => CommissionEntry::EARNED,
-                'breakdown' => ['agreement' => $agreement->describe(), 'scope' => $agreement->scope, 'sale' => $sale->reference, 'receipt' => $payment->receipt_number, 'sale_price' => $sale->price],
+                'breakdown' => $payee['breakdown'] + ['agreement' => $agreement->describe(), 'scope' => $agreement->scope, 'sale' => $sale->reference, 'receipt' => $payment->receipt_number, 'sale_price' => $sale->price],
             ]);
             return 1;
         });
@@ -300,10 +313,36 @@ class CommissionLedgerService
         return $count;
     }
 
+    /**
+     * Commission a sub-agent earned goes to their lead or agency when that team is paid through the lead
+     * (AgentTeams::paysTo on the collection date). The entry keeps who did the work.
+     */
+    public function payThroughLeads(array $rows, $date): array
+    {
+        $teams = app(\App\Services\Agents\AgentTeams::class);
+        foreach ($rows as &$r) {
+            if (($r['beneficiary_type'] ?? null) !== 'agent' || empty($r['agent_id']) || !in_array($r['entitlement'] ?? null, ['agent', 'sale'], true)) {
+                continue;
+            }
+            $payee = $teams->payeeFor((int) $r['agent_id'], $date);
+            if ($payee !== (int) $r['agent_id']) {
+                $breakdown = is_array($r['breakdown'] ?? null) ? $r['breakdown'] : (json_decode((string) ($r['breakdown'] ?? ''), true) ?: []);
+                $worker = \App\Models\Agent::withTrashed()->find($r['agent_id']);
+                $r['breakdown'] = $breakdown + ['earned_by_agent_id' => (int) $r['agent_id'], 'earned_by' => $worker?->display_name,
+                    'note' => 'Earned by ' . ($worker?->display_name ?? 'a sub-agent') . '; paid to their agency or lead, who pays them.'];
+                $r['earned_by_agent_id'] ??= (int) $r['agent_id'];
+                $r['agent_id'] = $payee;
+            }
+        }
+        unset($r);
+
+        return $rows;
+    }
+
     private function row(array $base, string $beneficiary, ?int $agentId, string $entitlement, CommissionAgreement $agreement, float $rate, float $amount, ?string $funding, array $breakdown = []): array
     {
         return $base + [
-            'beneficiary_type' => $beneficiary, 'agent_id' => $agentId, 'entitlement' => $entitlement, 'funding' => $funding,
+            'beneficiary_type' => $beneficiary, 'agent_id' => $agentId, 'earned_by_agent_id' => null, 'entitlement' => $entitlement, 'funding' => $funding,
             'agreement_id' => $agreement->id, 'method' => $agreement->method, 'rate' => $rate, 'amount' => $amount,
             'breakdown' => $breakdown + ['agreement' => $agreement->describe(), 'scope' => $agreement->scope],
             'status' => CommissionEntry::EARNED,

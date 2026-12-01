@@ -138,8 +138,8 @@
 
                                     <!--begin::Menu item-->
                                     <div class="menu-item px-3">
-                                        <a href="/agents/settings" class="menu-link px-3">
-                                            Preconfigurations
+                                        <a href="/agents/commissions" class="menu-link px-3">
+                                            Commissions
                                         </a>
                                     </div>
                                     <!--end::Menu item-->

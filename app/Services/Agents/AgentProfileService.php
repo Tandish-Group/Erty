@@ -94,7 +94,7 @@ class AgentProfileService
     {
         $agent = Agent::where('user_id', $member->id)->first();
         if ($agent) {
-            $agent->forceFill(['status' => 'inactive', 'is_active' => false])->save();
+            $agent->forceFill(['status' => 'suspended', 'is_active' => false])->save();
         }
     }
 
@@ -117,6 +117,20 @@ class AgentProfileService
      * Whether the viewer may see this agent's commission (totals, statement, payouts): always their own;
      * someone else's only for people who see every property and are not limited to their own commission.
      */
+    /** The agents whose commission this person may see when limited to their own: themselves and, for a lead, their sub-agents. Null: no limit. */
+    public static function commissionScope(?User $user = null): ?array
+    {
+        $own = self::ownCommissionOnly($user);
+        if (!$own) {
+            return null;
+        }
+        $ids = [$own->id];
+        if ($own->has_team && !$own->reports_to_agent_id) {
+            $ids = array_merge($ids, Agent::where('reports_to_agent_id', $own->id)->pluck('id')->all());
+        }
+        return array_map('intval', $ids);
+    }
+
     public static function canSeeCommissionOf(Agent $agent, ?User $user = null): bool
     {
         $user ??= auth()->user();
@@ -128,6 +142,10 @@ class AgentProfileService
         }
         $own = self::current($user);
         if ($own && (int) $own->id === (int) $agent->id) {
+            return true;
+        }
+        // A lead sees their own sub-agents' commission (they set their shares).
+        if ($own && $own->has_team && !$own->reports_to_agent_id && (int) $agent->reports_to_agent_id === (int) $own->id) {
             return true;
         }
         return !self::ownCommissionOnly($user) && !$user->limitedToAssignedProperties();

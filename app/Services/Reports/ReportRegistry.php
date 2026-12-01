@@ -4,6 +4,7 @@ namespace App\Services\Reports;
 
 use App\Models\User;
 use App\Services\Reports\Reports\AgentsReport;
+use App\Services\Reports\Reports\CommissionStatementReport;
 use App\Services\Reports\Reports\IncomeExpensesReport;
 use App\Services\Reports\Reports\LeadsReport;
 use App\Services\Reports\Reports\LeasesReport;
@@ -24,6 +25,7 @@ class ReportRegistry
         OccupancyReport::class,
         LeasesReport::class,
         AgentsReport::class,
+        CommissionStatementReport::class,
         LeadsReport::class,
         SalesReport::class,
         MaintenanceReport::class,

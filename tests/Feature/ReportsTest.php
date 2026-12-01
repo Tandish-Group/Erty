@@ -46,7 +46,7 @@ class ReportsTest extends TestCase
 
     public function test_each_role_gets_the_reports_its_rights_allow(): void
     {
-        $this->assertSame(['overview', 'income', 'rent-roll', 'occupancy', 'leases', 'agents', 'leads', 'sales', 'maintenance'], $this->keysFor($this->owner));
+        $this->assertSame(['overview', 'income', 'rent-roll', 'occupancy', 'leases', 'agents', 'commission-statement', 'leads', 'sales', 'maintenance'], $this->keysFor($this->owner));
 
         $finance = $this->keysFor($this->member('Finance Officer'));
         $this->assertContains('income', $finance);

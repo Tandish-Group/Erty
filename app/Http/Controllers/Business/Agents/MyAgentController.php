@@ -27,7 +27,7 @@ class MyAgentController extends Controller
             return view('pages.business.agents.my-dashboard', compact('agent', 'canCreateAgent'));
         }
 
-        $agent->load(['department', 'role', 'workLocation', 'commissionTiers', 'reportsTo', 'subAgents']);
+        $agent->load(['commissionTiers', 'reportsTo', 'subAgents']);
         $period = AgentCommissionService::period($request->query('period'), $request->query('from'), $request->query('to'));
         $commission = $commissions->forAgent($agent, $period['from'], $period['to']);
         $statement = $commissions->statement($agent, $period['from'], $period['to']);

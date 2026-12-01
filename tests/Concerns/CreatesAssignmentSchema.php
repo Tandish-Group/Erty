@@ -83,7 +83,7 @@ trait CreatesAssignmentSchema
         }
         if (!Schema::hasTable('commission_entries')) {
             Schema::create('commission_entries', function (Blueprint $t) {
-                $t->id(); $t->unsignedBigInteger('business_id'); $t->string('kind', 12); $t->string('beneficiary_type', 10); $t->unsignedBigInteger('agent_id')->nullable();
+                $t->id(); $t->unsignedBigInteger('business_id'); $t->string('kind', 12); $t->string('beneficiary_type', 10); $t->unsignedBigInteger('agent_id')->nullable(); $t->unsignedBigInteger('earned_by_agent_id')->nullable();
                 $t->string('entitlement', 24); $t->string('funding', 16)->nullable(); $t->unsignedBigInteger('complex_id')->nullable(); $t->string('unit_type', 12)->nullable();
                 $t->unsignedBigInteger('unit_id')->nullable(); $t->unsignedBigInteger('tenancy_id')->nullable(); $t->unsignedBigInteger('tenant_profile_id')->nullable();
                 $t->unsignedBigInteger('allocation_id')->nullable(); $t->unsignedBigInteger('payment_id')->nullable(); $t->unsignedBigInteger('invoice_id')->nullable();

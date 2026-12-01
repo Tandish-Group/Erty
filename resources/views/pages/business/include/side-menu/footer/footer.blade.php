@@ -56,10 +56,15 @@
 			<div class="menu-item px-5">
 				<a href="{{ route('support.tickets.index') }}" class="menu-link px-5 {{ request()->is('support/tickets*') ? 'active' : '' }}">My support tickets</a>
 			</div>
-			@if(\App\Services\Agents\AgentProfileService::current())
+			@if($myAgent = \App\Services\Agents\AgentProfileService::current())
 			<div class="menu-item px-5">
 				<a href="{{ route('business.my_agent') }}" class="menu-link px-5 {{ request()->is('my-agent') ? 'active' : '' }}">My agent dashboard</a>
 			</div>
+			@if($myAgent->has_team && !$myAgent->reports_to_agent_id)
+			<div class="menu-item px-5">
+				<a href="{{ route('business.my_team') }}" class="menu-link px-5 {{ request()->is('my-agent/team*') ? 'active' : '' }}">My team</a>
+			</div>
+			@endif
 			@endif
 			<!--end::Menu item-->
 			@if(auth()->user()->hasBusinessPermission('subaccount_management', 'view') || auth()->user()->hasBusinessPermission('role_management', 'view'))

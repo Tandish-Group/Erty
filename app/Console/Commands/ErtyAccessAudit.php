@@ -72,7 +72,7 @@ class ErtyAccessAudit extends Command
             'tenancies' => DB::table('tenant_management')->where('managed_by', $ownerId)->get(['id', 'tenancy_ref', 'complex_id', 'residential_unit_id', 'commercial_unit_id', 'status', 'tenant_profile_id']),
             'leads' => DB::table('leads')->where('user_id', $ownerId)->whereNull('deleted_at')->get(['id', 'complex_id', 'assigned_agent_id']),
             'repairs' => DB::table('maintenance_requests')->where('managed_by', $ownerId)->get(['id', 'reference', 'complex_id', 'residential_unit_id', 'commercial_unit_id', 'assigned_user_id']),
-            'agents' => DB::table('agents')->where('created_by', $ownerId)->whereNull('deleted_at')->get(['id', 'user_id', 'first_name']),
+            'agents' => DB::table('agents')->where('created_by', $ownerId)->whereNull('deleted_at')->get(['id', 'user_id', 'first_name', 'has_team', 'reports_to_agent_id']),
             'residential' => DB::table('complex_residential_units')->whereIn('complex_id', DB::table('complexes')->where('user_id', $ownerId)->select('id'))->get(['id', 'complex_id', 'unit_number', 'assigned_agent_id']),
             'commercial' => DB::table('commercial_units')->whereIn('complex_id', DB::table('complexes')->where('user_id', $ownerId)->select('id'))->get(['id', 'complex_id', 'unit_number', 'assigned_agent_id']),
             'sales' => \Illuminate\Support\Facades\Schema::hasTable('property_sales') ? DB::table('property_sales')->where('business_id', $ownerId)->get(['id', 'reference', 'complex_id', 'residential_unit_id', 'agent_id']) : collect(),
@@ -114,6 +114,8 @@ class ErtyAccessAudit extends Command
             'sale' => fn ($x) => $unitVisible($x->complex_id, $x->residential_unit_id, null) || ($agent && (int) $x->agent_id === (int) $agent->id),
             'repair' => fn ($m) => $unitVisible($m->complex_id, $m->residential_unit_id, $m->commercial_unit_id) || (int) $m->assigned_user_id === (int) $user->id,
             'commission' => fn ($a) => !$user->is_sub_account || ($agent && (int) $agent->id === (int) $a->id)
+                // A lead sees their own sub-agents' commission (they set their shares).
+                || ($agent && $agent->has_team && !$agent->reports_to_agent_id && (int) $a->reports_to_agent_id === (int) $agent->id)
                 || ($allProperties && !$agent && $can('agent_management')),
             'agent' => $agent,
         ];
@@ -219,7 +221,7 @@ class ErtyAccessAudit extends Command
             $out[] = ['check' => 'sales list: no one else\'s sales', 'ok' => $status === 200 && $leaks->isEmpty(), 'got' => $status . ($leaks->isNotEmpty() ? ' shows ' . $leaks->pluck('reference')->implode(', ') : '')];
         }
 
-        // Commission statements: their own, or anyone's for roles that cover every property.
+        // Commission statements: their own (and a lead's team), or anyone's for roles that cover every property.
         if ($can('agent_management')) {
             foreach ($d['agents'] as $a) {
                 $check("commission statement of {$a->first_name}", '/agents/commissions/' . $a->id . '/statement', $e['commission']($a));

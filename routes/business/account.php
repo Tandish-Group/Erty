@@ -14,6 +14,7 @@ use App\Http\Controllers\Business\Account\NotificationController;
 use App\Http\Controllers\Business\Account\ProfileController;
 use App\Http\Controllers\Business\Account\StorageController;
 use App\Http\Controllers\Business\Agents\MyAgentController;
+use App\Http\Controllers\Business\Agents\MyTeamController;
 use Illuminate\Support\Facades\Route;
 
 // Personal profile (every team member); /business_account is the business-wide settings page
@@ -21,6 +22,16 @@ Route::get('/my-profile', [ProfileController::class, 'show'])->name('business.pr
 Route::put('/my-profile', [ProfileController::class, 'update'])->name('business.profile.update');
 Route::post('/my-profile/agent', [ProfileController::class, 'createAgentProfile'])->name('business.profile.agent');
 Route::get('/my-agent', [MyAgentController::class, 'show'])->name('business.my_agent');
+// My team: a lead agent or agency manages their own sub-agents and team roles.
+Route::get('/my-agent/team', [MyTeamController::class, 'index'])->name('business.my_team');
+Route::get('/my-agent/team/add', [MyTeamController::class, 'create'])->name('business.my_team.create');
+Route::post('/my-agent/team', [MyTeamController::class, 'store'])->name('business.my_team.store');
+Route::get('/my-agent/team/members/{token}', [MyTeamController::class, 'edit'])->name('business.my_team.edit');
+Route::put('/my-agent/team/members/{token}', [MyTeamController::class, 'update'])->name('business.my_team.update');
+Route::get('/my-agent/team/roles/new', [MyTeamController::class, 'createRole'])->name('business.my_team.roles.create');
+Route::post('/my-agent/team/roles', [MyTeamController::class, 'storeRole'])->name('business.my_team.roles.store');
+Route::get('/my-agent/team/roles/{id}', [MyTeamController::class, 'editRole'])->whereNumber('id')->name('business.my_team.roles.edit');
+Route::put('/my-agent/team/roles/{id}', [MyTeamController::class, 'updateRole'])->whereNumber('id')->name('business.my_team.roles.update');
 Route::resource('business_account', AccountsController::class)->only(['index', 'update', 'destroy']);
 Route::post('email_reset', [AccountsController::class, 'emailReset'])->name('emailReset');
 Route::post('pass_reset', [AccountsController::class, 'passwordReset'])->name('passwordReset');

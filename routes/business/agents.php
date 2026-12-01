@@ -8,7 +8,6 @@
 use App\Http\Controllers\Business\Agents\AgentCommissionController;
 use App\Http\Controllers\Business\Agents\AgentLoginController;
 use App\Http\Controllers\Business\Agents\AgentManagementController;
-use App\Http\Controllers\Business\Agents\AgentSettingsController;
 use App\Http\Controllers\Business\Agents\LeadTaskActionController;
 use App\Http\Controllers\Business\Agents\LeadTaskController;
 use Illuminate\Support\Facades\Route;
@@ -20,9 +19,6 @@ Route::group(['prefix' => 'agents'], function () {
     Route::get('/data', [AgentManagementController::class, 'getAgentsData'])->name('customer_relationship.agents.data');
     Route::get('/search', [AgentManagementController::class, 'searchAgents'])->name('agents.search');
     Route::post('/invite', [AgentManagementController::class, 'inviteAgent'])->name('agent-management.invite');
-    Route::get('/settings', [AgentSettingsController::class, 'agentSettings'])->name('agent_management.settings');
-    Route::match(['get', 'post'], '/settings/handle', [AgentSettingsController::class, 'handleSettings'])->name('agent-management.settings.handle');
-    Route::match(['put', 'patch', 'delete'], '/settings/{id}', [AgentSettingsController::class, 'handleSettings'])->name('agent-management.settings.modify');
     Route::get('/commissions', [AgentCommissionController::class, 'index'])->name('tenant_management.agent_commissions');
     Route::get('/commissions/export', [AgentCommissionController::class, 'export'])->name('tenant_management.agent_commissions.export');
     Route::post('/commissions/agreements', [AgentCommissionController::class, 'saveAgreement'])->name('tenant_management.agent_commissions.agreements.save');
@@ -33,6 +29,8 @@ Route::group(['prefix' => 'agents'], function () {
     Route::post('/commissions/{agentId}/payouts', [AgentCommissionController::class, 'recordPayout'])->whereNumber('agentId')->name('tenant_management.agent_commissions.payouts');
     Route::get('/lead-tasks/{encryptedLeadId}', [AgentManagementController::class, 'showLeadTasks'])->name('agent_management.lead_tasks');
     Route::get('/profile/{encryptedId}', [AgentManagementController::class, 'showProfile'])->name('agent_management.profile');
+    Route::get('/profile/{encryptedId}/edit', [AgentManagementController::class, 'edit'])->name('agent_management.edit');
+    Route::put('/profile/{encryptedId}', [AgentManagementController::class, 'update'])->name('agent_management.update');
     Route::post('/{encryptedId}/status', [AgentManagementController::class, 'updateStatus'])->name('agent_management.update_status');
 
     // Agent tasks (created from the lead workflow; see "How tasks are assigned")
@@ -54,5 +52,4 @@ Route::group(['prefix' => 'agents'], function () {
     Route::post('/profile/{encryptedId}/link', [AgentLoginController::class, 'linkLogin'])->name('agent_management.link');
     Route::post('/profile/{encryptedId}/unlink', [AgentLoginController::class, 'unlinkLogin'])->name('agent_management.unlink');
     Route::post('/profile/{encryptedId}/invite-login', [AgentLoginController::class, 'inviteLogin'])->name('agent_management.invite_login');
-    Route::post('/profile/{encryptedId}/hierarchy', [AgentManagementController::class, 'updateHierarchy'])->name('agent_management.hierarchy');
 });

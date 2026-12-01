@@ -147,7 +147,10 @@ class CommissionReportService
                 ->get(array_merge(['e.agent_id', 'ag.first_name', 'ag.last_name',
                     DB::raw("SUM(CASE WHEN e.entitlement = 'agent' AND e.status <> 'pending' THEN e.amount ELSE 0 END) as own_commission"),
                     DB::raw("SUM(CASE WHEN e.entitlement = 'primary_on_delegated' AND e.status <> 'pending' THEN e.amount ELSE 0 END) as primary_commission"),
-                    DB::raw("SUM(CASE WHEN e.entitlement = 'agent' AND e.kind = 'payment' THEN e.basis_amount ELSE 0 END) as agent_rent")], $select)),
+                    // Commission on a sub-agent's work paid to their lead or agency (counted in own_commission too).
+                    DB::raw("SUM(CASE WHEN e.entitlement IN ('agent', 'sale') AND e.earned_by_agent_id IS NOT NULL AND e.earned_by_agent_id <> e.agent_id AND e.status <> 'pending' THEN e.amount ELSE 0 END) as through_commission"),
+                    // Rent on the agent's own units (not on sub-agents' units paid through them).
+                    DB::raw("SUM(CASE WHEN e.entitlement = 'agent' AND e.kind = 'payment' AND (e.earned_by_agent_id IS NULL OR e.earned_by_agent_id = e.agent_id) THEN e.basis_amount ELSE 0 END) as agent_rent")], $select)),
             'unit' => $q->whereNotNull('e.unit_id')->leftJoin('complexes as c', 'c.id', '=', 'e.complex_id')
                 ->leftJoin('complex_residential_units as ru', fn ($j) => $j->on('ru.id', '=', 'e.unit_id')->where('e.unit_type', 'residential'))
                 ->leftJoin('commercial_units as cu', fn ($j) => $j->on('cu.id', '=', 'e.unit_id')->where('e.unit_type', 'commercial'))
@@ -165,11 +168,12 @@ class CommissionReportService
         return $this->query($businessId, $f)
             ->leftJoin('complexes as c', 'c.id', '=', 'e.complex_id')
             ->leftJoin('agents as ag', 'ag.id', '=', 'e.agent_id')
+            ->leftJoin('agents as wk', 'wk.id', '=', 'e.earned_by_agent_id')
             ->leftJoin('tenant_management as tm', 'tm.id', '=', 'e.tenancy_id')
             ->leftJoin('tenant_profiles as tp', 'tp.id', '=', 'tm.tenant_profile_id')
             ->leftJoin('tenant_invoices as i', 'i.id', '=', 'e.invoice_id')
             ->leftJoin('commission_agreements as ca', 'ca.id', '=', 'e.agreement_id')
-            ->select('e.*', 'c.title as property', 'ag.first_name as agent_first', 'ag.last_name as agent_last', 'tm.tenancy_ref', 'tm.unit_number',
+            ->select('e.*', 'c.title as property', 'ag.first_name as agent_first', 'ag.last_name as agent_last', 'wk.first_name as worker_first', 'wk.last_name as worker_last', 'tm.tenancy_ref', 'tm.unit_number',
                 'tp.tenant_name', 'tp.business_name', 'tp.tenant_type', 'i.invoice_number', 'ca.name as agreement_name', 'ca.scope as agreement_scope')
             ->orderByDesc(DB::raw('COALESCE(e.collected_on, e.period_to)'))->orderByDesc('e.id');
     }

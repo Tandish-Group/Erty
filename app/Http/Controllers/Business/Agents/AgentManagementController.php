@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Business\Agents;
 
-use App\Http\Requests\StoreAgentRequest;
 
 use App\Models\BusinessRole;
 use App\Services\Agents\AgentProfileService;
@@ -12,16 +11,12 @@ use App\Models\Agent;
 use App\Models\LeadTask;
 use App\Models\Complex;
 use App\Models\TenantManagement;
-use App\Models\AgentRole;
 use Illuminate\Http\Request;
-use App\Models\AgentDepartment;
 use Illuminate\Validation\Rule;
-use App\Models\AgentWorkLocation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use App\Http\Controllers\Controller;
 use App\Services\Agents\AgentStatisticsService;
-use App\Services\StorageUsageService;
 
 class AgentManagementController extends Controller
 {
@@ -32,16 +27,6 @@ class AgentManagementController extends Controller
     {
         $userId = business_owner_id();
 
-        $agentRoles = AgentRole::where('created_by', $userId)
-            ->active()
-            ->get();
-        $agentDepartments = AgentDepartment::where('created_by', $userId)
-            ->active()
-            ->get();
-        $agentWorkLocations = AgentWorkLocation::where('created_by', $userId)
-            ->active()
-            ->get();
-
         $agentStats = $agentStatsService->getDashboardStats($userId);
         // Inviting an agent who signs in creates a team member, so it needs that permission too.
         $canInviteLogin = auth()->user()->hasBusinessPermission('agent_management', 'invite')
@@ -49,26 +34,35 @@ class AgentManagementController extends Controller
         $teamRoles = $canInviteLogin ? BusinessRole::forBusiness($userId)->where('is_active', true)->orderBy('name')->get(['id', 'name']) : collect();
 
         return view('pages.business.crm.agent_management.index', compact(
-            'agentRoles', 'agentDepartments', 'agentWorkLocations', 'agentStats', 'canInviteLogin', 'teamRoles'
+            'agentStats', 'canInviteLogin', 'teamRoles'
         ));
     }
 
-     /**
-     * Show the lead onboarding page.
-     */
-    public function onboardAgent()
+    /** Add an agent or agency (Agents → Add): the shared agent form. */
+    public function onboardAgent(\App\Services\Agents\AgentTeams $teams)
     {
-       $agentRoles = AgentRole::where('created_by', business_owner_id())
-            ->active()
-            ->get();
-        $agentDepartments = AgentDepartment::where('created_by', business_owner_id())
-            ->active()
-            ->get();
-        $agentWorkLocations = AgentWorkLocation::where('created_by', business_owner_id())
-            ->active()
-            ->get();
+        return view('pages.business.agents.form', ['agent' => null, 'leads' => $teams->leads(business_owner_id()), 'paysTo' => 'agents']);
+    }
 
-        return view('pages.business.crm.agent_management.onboard_agent', compact('agentRoles', 'agentDepartments', 'agentWorkLocations'));
+    /** Edit an agent's details, team and commission (the same form). */
+    public function edit(string $encryptedId, \App\Services\Agents\AgentTeams $teams)
+    {
+        $agent = Agent::fromProfileToken($encryptedId);
+
+        return view('pages.business.agents.form', [
+            'agent' => $agent,
+            'leads' => $teams->leads(business_owner_id())->reject(fn ($lead) => $lead->id === $agent->id),
+            'paysTo' => $teams->paysTo($agent->id, today()),
+        ]);
+    }
+
+    public function update(Request $request, string $encryptedId, \App\Services\Agents\AgentSetup $setup)
+    {
+        $agent = Agent::fromProfileToken($encryptedId);
+        $data = $request->validate($setup->rules($agent));
+        $agent = $setup->update($agent, $data + $request->only(['profile_photo', 'resume']));
+
+        return redirect()->route('agent_management.profile', $agent->profile_route_token)->with('success', $agent->display_name . ' saved.');
     }
 
     /**
@@ -77,18 +71,13 @@ class AgentManagementController extends Controller
     public function getAgentsData(Request $request)
     {
         try {
-            $query = Agent::with(['department', 'role', 'workLocation'])
-                ->where('created_by', business_owner_id());
+            $query = Agent::query()->where('created_by', business_owner_id());
     
             // Apply status filter
             if ($request->status != '') {
                 $query->where('status', $request->status);
             }
     
-            // Apply department filter
-            if ($request->department != '') {
-                $query->where('department_id', $request->department);
-            }
     
             // Apply search
             if ($request->search != '') {
@@ -106,7 +95,7 @@ class AgentManagementController extends Controller
                 $orderColumn = $request->order[0]['column'];
                 $orderDir = $request->order[0]['dir'];
     
-                $columns = ['id', 'first_name', 'department_id', 'status', 'created_at'];
+                $columns = ['id', 'first_name', 'agent_type', 'status', 'created_at'];
                 if (isset($columns[$orderColumn])) {
                     $query->orderBy($columns[$orderColumn], $orderDir);
                 }
@@ -121,13 +110,23 @@ class AgentManagementController extends Controller
     
             // Use an opaque URL-safe token for profile links instead of exposing
             // sequential database IDs in the listing response.
-            $agents = $agents->map(function($agent) {
-                $agentArray = $agent->toArray();
-                $agentArray['encrypted_id'] = $agent->profile_route_token;
-                $agentArray['has_login'] = (bool) $agent->user_id;
-                unset($agentArray['user_id']);
-                return $agentArray;
-            });
+            // Only what the list shows: no HR or bank details leave the server here.
+            $agents->load('reportsTo:id,first_name,last_name,company_name,agent_type');
+            $openLeads = \App\Services\Crm\LeadPipeline::open()->whereIn('assigned_agent_id', $agents->pluck('id'))
+                ->groupBy('assigned_agent_id')->selectRaw('assigned_agent_id, COUNT(*) as n')->pluck('n', 'assigned_agent_id');
+            $agents = $agents->map(fn (Agent $agent) => [
+                'encrypted_id' => $agent->profile_route_token,
+                'full_name' => $agent->display_name,
+                'first_name' => $agent->first_name,
+                'last_name' => $agent->last_name,
+                'kind' => Agent::KINDS[$agent->agent_type] ?? ucfirst((string) $agent->agent_type),
+                'lead' => $agent->reportsTo?->display_name,
+                'team_size' => Agent::where('reports_to_agent_id', $agent->id)->count(),
+                'open_leads' => (int) ($openLeads[$agent->id] ?? 0),
+                'status' => $agent->status,
+                'start_date' => $agent->start_date,
+                'has_login' => (bool) $agent->user_id,
+            ]);
     
             // Return plain agent data
             return response()->json([
@@ -237,158 +236,14 @@ class AgentManagementController extends Controller
         }
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(StoreAgentRequest $request)
+    /** Save a new agent or agency from the agent form, then open their profile (invite them to sign in there). */
+    public function store(Request $request, \App\Services\Agents\AgentSetup $setup)
     {
-        try {
-            return DB::transaction(function () use ($request) {
-                // Handle file uploads
-                $profilePhotoPath = null;
-                $resumePath = null;
-                $totalBytesUploaded = 0;
+        $data = $request->validate($setup->rules());
+        $agent = $setup->create($data + $request->only(['profile_photo', 'resume']));
 
-                if ($request->hasFile('profile_photo')) {
-                    $profilePhotoPath = $request->file('profile_photo')->store('agents/photos', 'public');
-                    $totalBytesUploaded += $request->file('profile_photo')->getSize();
-                }
-
-                if ($request->hasFile('resume')) {
-                    $resumePath = $request->file('resume')->store('agents/resumes', 'public');
-                    $totalBytesUploaded += $request->file('resume')->getSize();
-                }
-
-                // Track storage usage
-                if ($totalBytesUploaded > 0) {
-                    app(StorageUsageService::class)->incrementUsage($totalBytesUploaded);
-                }
-
-                // Prepare base data
-                $data = [
-                    'agent_type' => $request->agent_type,
-                    'department_id' => $request->department,
-                    'role_id' => $request->role,
-                    'profile_photo' => $profilePhotoPath,
-                    'resume' => $resumePath,
-                    'certifications' => $request->certifications,
-                    'years_experience' => $request->years_experience ?? 0,
-                    'previous_employer' => $request->previous_employer,
-                    'linkedin_profile' => $request->linkedin_profile,
-                    'references' => $request->references,
-                    'notes' => $request->notes,
-                    'status' => 'active',
-                    'is_active' => true,
-                    'created_by' => business_owner_id(),
-                ];
-
-                // Add type-specific data
-                if ($request->agent_type === 'agency') {
-                    $data = array_merge($data, [
-                        'company_name' => $request->company_name,
-                        'agency_license' => $request->agency_license,
-                        'contact_person_name' => $request->contact_person_name,
-                        'contact_person_email' => $request->contact_person_email,
-                        'contact_person_phone' => $request->contact_person_phone,
-                        'company_address' => $request->company_address,
-                        'tax_id' => $request->tax_id,
-                        'business_registration_number' => $request->business_registration_number,
-                        'email' => $request->contact_person_email, // Use contact email as main email
-                        'phone' => $request->contact_person_phone, // Use contact phone as main phone
-                        'first_name' => $request->company_name, // Use company name as first name for agencies
-                        'last_name' => 'Agency', // Placeholder
-                        'start_date' => now(), // Set current date for agencies
-                        'commission_rate' => $request->commission_rate,
-                        'commission_type' => $request->commission_type,
-                        'payment_frequency' => $request->payment_frequency,
-                        'base_salary' => $request->base_salary ?? 0,
-                        'bonus_rate' => $request->bonus_rate ?? 0,
-                        'sales_target' => $request->sales_target ?? 0,
-                    ]);
-                } elseif ($request->agent_type === 'employee') {
-                    $data = array_merge($data, [
-                        'first_name' => $request->first_name,
-                        'last_name' => $request->last_name,
-                        'email' => $request->email,
-                        'phone' => $request->phone,
-                        'date_of_birth' => $request->date_of_birth,
-                        'gender' => $request->gender,
-                        'address' => $request->address,
-                        'national_id' => $request->national_id,
-                        'emergency_contact' => $request->emergency_contact,
-                        'employment_type' => $request->employment_type,
-                        'start_date' => $request->start_date,
-                        'reporting_manager_id' => $request->reporting_manager,
-                        'work_location_id' => $request->work_location,
-                        'probation_period' => $request->probation_period ?? 0,
-                        'specializations' => $request->specializations ? json_encode($request->specializations) : null,
-                        'job_description' => $request->job_description,
-                        'base_salary' => $request->base_salary ?? 0,
-                        'commission_rate' => $request->commission_rate,
-                        'commission_type' => $request->commission_type,
-                        'bonus_rate' => $request->bonus_rate ?? 0,
-                        'payment_frequency' => $request->payment_frequency,
-                        'benefits' => $request->benefits ? json_encode($request->benefits) : null,
-                        'sales_target' => $request->sales_target ?? 0,
-                        'bank_account' => $request->bank_account,
-                        'compensation_notes' => $request->compensation_notes,
-                    ]);
-                } elseif ($request->agent_type === 'contractor') {
-                    $data = array_merge($data, [
-                        'first_name' => $request->first_name,
-                        'last_name' => $request->last_name,
-                        'email' => $request->email,
-                        'phone' => $request->phone,
-                        'date_of_birth' => $request->date_of_birth,
-                        'gender' => $request->gender,
-                        'address' => $request->address,
-                        'national_id' => $request->national_id,
-                        'emergency_contact' => $request->emergency_contact,
-                        'start_date' => $request->contract_start_date, // Use contract start date as start date
-                        'contract_start_date' => $request->contract_start_date,
-                        'contract_end_date' => $request->contract_end_date,
-                        'contract_type' => $request->contract_type,
-                        'work_location_id' => $request->work_location_contractor,
-                        'specializations' => $request->specializations ? json_encode($request->specializations) : null,
-                        'job_description' => $request->job_description,
-                        'hourly_rate' => $request->hourly_rate ?? 0,
-                        'project_fee' => $request->project_fee ?? 0,
-                        'payment_terms' => $request->payment_terms,
-                        'commission_rate' => $request->commission_rate_contractor ?? 0,
-                        'commission_type' => $request->commission_type_contractor,
-                        'payment_frequency' => $request->payment_frequency_contractor,
-                        'sales_target' => $request->sales_target_contractor ?? 0,
-                    ]);
-                }
-
-                // Create the agent
-                $agent = Agent::create($data);
-
-                Log::info('Agent created successfully', ['agent_id' => $agent->id]);
-
-                return response()->json([
-                    'status' => 200,
-                    'message' => 'Agent added successfully',
-                    'data' => [
-                        'id' => $agent->id,
-                        'name' => $agent->first_name . ' ' . $agent->last_name,
-                        'email' => $agent->email
-                    ]
-                ]);
-            });
-
-        } catch (\Exception $e) {
-            Log::error('Error creating agent', [
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString()
-            ]);
-
-            return response()->json([
-                'status' => 500,
-                'message' => 'An error occurred while saving the agent',
-                'error' => $e->getMessage()
-            ], 500);
-        }
+        return redirect()->route('agent_management.profile', $agent->profile_route_token)
+            ->with('success', $agent->display_name . ' added.' . ($agent->has_team ? ' Invite them to sign in so they can add their sub-agents.' : ''));
     }
 
     /**
@@ -407,8 +262,6 @@ class AgentManagementController extends Controller
             'email' => 'required|email|max:150|unique:users,email|unique:agents,email',
             'mobile' => 'required|string|max:20',
             'business_role_id' => ['required', 'integer', Rule::exists('business_roles', 'id')->where('business_id', $ownerId)],
-            'role' => ['nullable', 'integer', Rule::exists('agent_roles', 'id')->where('created_by', $ownerId)],
-            'department' => ['nullable', 'integer', Rule::exists('agent_departments', 'id')->where('created_by', $ownerId)],
             'commission_rate' => 'nullable|numeric|min:0|max:100',
             'message' => 'nullable|string|max:1000',
         ], [
@@ -421,8 +274,6 @@ class AgentManagementController extends Controller
             $member = $invitations->invite($data, $teamRole);
             $agent = $agents->ensureFor($member);
             $agent->update([
-                'role_id' => $data['role'] ?? null,
-                'department_id' => $data['department'] ?? null,
                 'commission_rate' => $data['commission_rate'] ?? 0,
                 'notes' => $data['message'] ?? null,
             ]);
@@ -448,13 +299,7 @@ class AgentManagementController extends Controller
         try {
             $id = Agent::idFromProfileRouteToken((string) $encryptedId);
 
-            $agent = Agent::with([
-                'department',
-                'role',
-                'workLocation',
-                'reportingManager',
-                'creator'
-            ])
+            $agent = Agent::with(['creator'])
             ->where('id', $id)
             ->where('created_by', business_owner_id())
             ->firstOrFail();
@@ -553,11 +398,13 @@ class AgentManagementController extends Controller
             $canInviteLogin = $canManageLogin && auth()->user()->hasBusinessPermission('subaccount_management', 'create');
             $teamRoles = $canInviteLogin ? BusinessRole::forBusiness(business_owner_id())->where('is_active', true)->orderBy('name')->get(['id', 'name']) : collect();
             [$period, $commission] = $this->commissionFor($agent, request());
-            // Hierarchy: who this agent reports to, and who reports to them.
+            // Team: a lead's sub-agents with their shares and who is paid, or the lead a sub-agent works under.
             $agent->load(['reportsTo', 'subAgents']);
-            $descendants = $this->descendantIds($agent);
-            $leadOptions = app(\App\Services\Agents\AgentAssignmentService::class)->signInAgents()
-                ->reject(fn ($a) => $a->id === $agent->id || in_array($a->id, $descendants, true))->values();
+            $teams = app(\App\Services\Agents\AgentTeams::class);
+            $team = $agent->has_team
+                ? ['pays_to' => $teams->paysTo($agent->id, today()), 'splits' => $agent->subAgents->mapWithKeys(fn ($sub) => [$sub->id => $teams->splitFor($sub->id, today())])->all()]
+                : ['pays_to' => $agent->reports_to_agent_id ? $teams->paysTo($agent->reports_to_agent_id, today()) : 'agents', 'split' => $agent->reports_to_agent_id ? $teams->splitFor($agent->id, today()) : null];
+            $canEdit = auth()->user()->hasBusinessPermission('agent_management', 'edit');
 
             return view('pages.business.crm.agent_management.profile', compact(
                 'agent',
@@ -574,7 +421,8 @@ class AgentManagementController extends Controller
                 'teamRoles',
                 'period',
                 'commission',
-                'leadOptions',
+                'team',
+                'canEdit',
                 'responsibility'
             ));
     
@@ -618,39 +466,6 @@ class AgentManagementController extends Controller
         $period = \App\Services\Commission\AgentCommissionService::period($request->query('period'), $request->query('from'), $request->query('to'));
         $commission = app(\App\Services\Commission\AgentCommissionService::class)->forAgent($agent, $period['from'], $period['to']);
         return [$period, $commission];
-    }
-
-    /** Ids of every agent below this one in the reporting chain. */
-    private function descendantIds(Agent $agent): array
-    {
-        $ids = [];
-        $frontier = [$agent->id];
-        while ($frontier) {
-            $next = Agent::whereIn('reports_to_agent_id', $frontier)->pluck('id')->map(fn ($id) => (int) $id)->diff($ids)->all();
-            $ids = array_merge($ids, $next);
-            $frontier = $next;
-        }
-        return $ids;
-    }
-
-    /** Set who this agent reports to, and the override this agent earns on their own sub-agents. */
-    public function updateHierarchy(Request $request, string $encryptedId)
-    {
-        $agent = Agent::fromProfileToken($encryptedId);
-        $data = $request->validate([
-            'reports_to_agent_id' => 'nullable|integer',
-            'override_rate' => 'required|numeric|min:0|max:100',
-        ]);
-        $leadId = $data['reports_to_agent_id'] ?? null;
-        if ($leadId) {
-            if ((int) $leadId === (int) $agent->id || in_array((int) $leadId, $this->descendantIds($agent), true)) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['reports_to_agent_id' => 'An agent cannot report to themselves or to someone who reports to them.']);
-            }
-            app(\App\Services\Agents\AgentAssignmentService::class)->assertAssignable((int) $leadId, 'reports_to_agent_id');
-        }
-        $agent->forceFill(['reports_to_agent_id' => $leadId, 'override_rate' => $data['override_rate']])->save();
-
-        return response()->json(['success' => true, 'message' => 'Team and override saved.']);
     }
 
     /**

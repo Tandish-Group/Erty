@@ -42,9 +42,9 @@ class ReportController extends Controller
         ]);
     }
 
-    private function canDownload(Request $request): bool
+    private function canDownload(Request $request, ?Report $report = null): bool
     {
-        return $request->user()->isBusinessOwner() || $request->user()->hasBusinessPermission('reports', 'export');
+        return $request->user()->isBusinessOwner() || $request->user()->hasBusinessPermission('reports', 'export') || (bool) $report?->selfService();
     }
 
     public function show(Request $request, string $key)
@@ -58,7 +58,7 @@ class ReportController extends Controller
 
         $format = $request->query('format');
         if (in_array($format, ['xlsx', 'pdf'], true)) {
-            abort_unless($this->canDownload($request), 403, 'Your role does not include downloading reports.');
+            abort_unless($this->canDownload($request, $report), 403, 'Your role does not include downloading reports.');
         }
 
         $filters = ReportFilters::fromRequest($request);
@@ -72,13 +72,26 @@ class ReportController extends Controller
                 'result' => $result,
                 'filters' => $filters,
                 'reports' => $this->registry->availableTo($request->user()),
-                'canDownload' => $this->canDownload($request),
+                'canDownload' => $this->canDownload($request, $report),
                 'properties' => Complex::forBusiness()->orderBy('title')->pluck('title', 'id'),
-                'agents' => $report->usesAgentFilter()
-                    ? Agent::where('created_by', business_owner_id())->orderBy('first_name')->get(['id', 'first_name', 'last_name', 'company_name'])
-                    : collect(),
+                'agents' => $this->agentChoices($report, $request),
             ]),
         };
+    }
+
+    /** The agents offered in the agent filter: only those whose commission this person may see. */
+    private function agentChoices(Report $report, Request $request)
+    {
+        if (!$report->usesAgentFilter()) {
+            return collect();
+        }
+        if (method_exists($report, 'agentChoices')) {
+            return $report->agentChoices($request->user());
+        }
+        $scope = \App\Services\Agents\AgentProfileService::commissionScope($request->user());
+
+        return Agent::where('created_by', business_owner_id())->when($scope !== null, fn ($q) => $q->whereIn('id', $scope))
+            ->orderBy('first_name')->get(['id', 'first_name', 'last_name', 'company_name']);
     }
 
     private function pdf(Report $report, $result, ReportFilters $filters)

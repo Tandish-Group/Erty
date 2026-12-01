@@ -24,7 +24,7 @@
         <div>
             <label for="rf_agent" class="form-label">Agent</label>
             <select id="rf_agent" name="agent" class="form-select form-select-sm">
-                <option value="">All agents</option>
+                <option value="">{{ ($report ?? null)?->key() === 'commission-statement' ? (\App\Services\Agents\AgentProfileService::current() ? 'Mine' : 'Choose an agent') : 'All agents' }}</option>
                 @foreach($agents as $agent)<option value="{{ $agent->id }}" @selected($filters->agentId === (int) $agent->id)>{{ trim($agent->first_name . ' ' . $agent->last_name) ?: $agent->company_name }}</option>@endforeach
             </select>
         </div>

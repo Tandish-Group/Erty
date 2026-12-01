@@ -75,7 +75,6 @@ return [
         'Business\Agents\LeadTaskActionController' => 'task_management',
         'Business\Agents\AgentManagementController' => 'agent_management',
         'Business\Agents\AgentLoginController' => 'agent_management',
-        'Business\Agents\AgentSettingsController' => 'agent_management',
 
         // Legal
         'Business\Legal\LegalController' => 'legal_documents',
@@ -97,6 +96,16 @@ return [
         'Business\Account\ProfileController@update' => 'any_staff',
         'Business\Account\ProfileController@createAgentProfile' => 'agent_management.create',
         'Business\Agents\MyAgentController@show' => 'any_staff',
+        // My team: open to anyone signed in; the controller allows only an active lead agent or agency (has_team).
+        'Business\Agents\MyTeamController@index' => 'any_staff',
+        'Business\Agents\MyTeamController@create' => 'any_staff',
+        'Business\Agents\MyTeamController@store' => 'any_staff',
+        'Business\Agents\MyTeamController@edit' => 'any_staff',
+        'Business\Agents\MyTeamController@update' => 'any_staff',
+        'Business\Agents\MyTeamController@createRole' => 'any_staff',
+        'Business\Agents\MyTeamController@storeRole' => 'any_staff',
+        'Business\Agents\MyTeamController@editRole' => 'any_staff',
+        'Business\Agents\MyTeamController@updateRole' => 'any_staff',
         // Unused resource stubs on the dashboard controller
         'Business\Account\AccountsController@emailReset' => 'any_staff',
         'Business\Account\AccountsController@passwordReset' => 'any_staff',
@@ -250,11 +259,11 @@ return [
         'Business\Agents\AgentLoginController@linkLogin' => 'agent_management.edit',
         'Business\Agents\AgentLoginController@unlinkLogin' => 'agent_management.edit',
         'Business\Agents\AgentLoginController@inviteLogin' => 'agent_management.edit',
-        'Business\Agents\AgentManagementController@updateHierarchy' => 'agent_management.edit',
         'Business\Agents\AgentManagementController@onboardAgent' => 'agent_management.create',
+        'Business\Agents\AgentManagementController@store' => 'agent_management.create',
+        'Business\Agents\AgentManagementController@edit' => 'agent_management.edit',
+        'Business\Agents\AgentManagementController@update' => 'agent_management.edit',
         'Business\Agents\AgentManagementController@updateStatus' => 'agent_management.edit',
-        'Business\Agents\AgentSettingsController@handleSettings' => 'agent_management.edit',
-        'Business\Agents\AgentSettingsController@agentSettings' => 'agent_management.view',
         // Read-only list of the business's active agents for pickers (properties, leads, tenancies).
         'Business\Agents\AgentManagementController@searchAgents' => 'any_staff',
 

@@ -9,34 +9,9 @@ class AgentManager {
 
     initializeEventListeners() {
         // Handle form submissions on button click (not form submit)
-        $(document).on('click', '#kt_modal_add_agent_submit_button', this.handleAgentFormSubmission.bind(this));
         $(document).on('click', '#kt_modal_invite_agent_submit_button', this.handleInviteFormSubmission.bind(this));
     }
 
-    handleAgentFormSubmission(e) {
-        e.preventDefault();
-        
-        const form = document.getElementById('kt_modal_add_agent_form');
-        const formData = new FormData(form);
-        const submitButton = e.currentTarget;
-        
-        // Set loading state
-        this.setButtonLoadingState(submitButton, true);
-        
-        $.ajax({
-            url: '/agents',
-            method: 'POST',
-            data: formData,
-            processData: false,
-            contentType: false,
-            headers: {
-                'X-CSRF-TOKEN': this.csrfToken
-            },
-            success: (response) => this.handleAgentSubmissionSuccess(response),
-            error: (xhr) => this.handleAgentSubmissionError(xhr),
-            complete: () => this.setButtonLoadingState(submitButton, false)
-        });
-    }
 
     handleInviteFormSubmission(e) {
         e.preventDefault();
@@ -59,18 +34,11 @@ class AgentManager {
                 'X-CSRF-TOKEN': this.csrfToken
             },
             success: (response) => this.handleInviteSubmissionSuccess(response),
-            error: (xhr) => this.handleAgentSubmissionError(xhr),
+            error: (xhr) => this.handleInviteError(xhr),
             complete: () => this.setButtonLoadingState(submitButton, false)
         });
     }
 
-    handleAgentSubmissionSuccess(response) {
-        if (response.status === 200) {
-            this.showSuccessAlert('Agent added successfully!').then(() => {
-                window.location = '/agents';
-            });
-        }
-    }
 
     handleInviteSubmissionSuccess(response) {
         if (response.status === 200) {
@@ -82,17 +50,11 @@ class AgentManager {
         }
     }
 
-    handleAgentSubmissionError(xhr) {
-        let errorMessage = 'An error occurred. Please try again.';
-        
-        if (xhr.responseJSON?.message) {
-            errorMessage = xhr.responseJSON.message;
-        } else if (xhr.responseJSON?.errors) {
-            const errors = Object.values(xhr.responseJSON.errors).flat();
-            errorMessage = errors.join('\n');
-        }
-        
-        this.showErrorAlert(errorMessage);
+
+    handleInviteError(xhr) {
+        const errors = xhr.responseJSON && xhr.responseJSON.errors;
+        const message = errors ? Object.values(errors).flat().join(' ') : ((xhr.responseJSON && xhr.responseJSON.message) || 'The invitation could not be sent.');
+        if (window.Swal) Swal.fire({ icon: 'error', text: message }); else alert(message);
     }
 
     // Utility methods
@@ -131,432 +93,7 @@ class AgentManager {
     }
 }
 
-// Agent Creation Stepper
-var KTCreateAgent = function() {
-    var e, t, o, r, a, i, n = [];
 
-    function scrollToProgress() {
-        var progress = document.querySelector('.agent-onboard-progress');
-        if (!progress) return;
-
-        var top = progress.getBoundingClientRect().top + window.pageYOffset - 96;
-        window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
-    }
-
-    // Handle agent type selection
-    function handleAgentTypeChange() {
-        const agentType = $('input[name="agent_type"]:checked').val();
-        const hasAgentType = ['agency', 'employee', 'contractor'].includes(agentType);
-
-        $('#agent_type_details').toggle(hasAgentType);
-        $('#agent-type-hint').toggle(!hasAgentType);
-
-        if (!hasAgentType) {
-            $('#agency_fields, #individual_fields').hide();
-            $('#employment_fields_employee, #employment_fields_contractor, #common_individual_fields').hide();
-            $('#compensation_employee_agency, #compensation_contractor, #benefits_employee').hide();
-            return;
-        }
-        
-        // Toggle visibility based on agent type
-        if (agentType === 'agency') {
-            $('#agency_fields').show();
-            $('#individual_fields').hide();
-            $('#employment_fields_employee').hide();
-            $('#employment_fields_contractor').hide();
-            $('#common_individual_fields').hide();
-            $('#compensation_employee_agency').show();
-            $('#compensation_contractor').hide();
-            $('#benefits_employee').hide();
-        } else if (agentType === 'employee') {
-            $('#agency_fields').hide();
-            $('#individual_fields').show();
-            $('#employment_fields_employee').show();
-            $('#employment_fields_contractor').hide();
-            $('#common_individual_fields').show();
-            $('#compensation_employee_agency').show();
-            $('#compensation_contractor').hide();
-            $('#benefits_employee').show();
-        } else if (agentType === 'contractor') {
-            $('#agency_fields').hide();
-            $('#individual_fields').show();
-            $('#employment_fields_employee').hide();
-            $('#employment_fields_contractor').show();
-            $('#common_individual_fields').show();
-            $('#compensation_employee_agency').hide();
-            $('#compensation_contractor').show();
-            $('#benefits_employee').hide();
-        }
-    }
-
-    return {
-        init: function() {
-            t = document.querySelector("#kt_modal_add_agent_stepper"),
-            o = document.querySelector("#kt_modal_add_agent_form"),
-            r = t.querySelector('[data-kt-stepper-action="submit"]'),
-            a = t.querySelector('[data-kt-stepper-action="next"]'),
-            
-            // Initialize agent type change handler
-            $('input[name="agent_type"]').on('change', handleAgentTypeChange);
-            
-            // Trigger initial state
-            handleAgentTypeChange();
-            
-            (i = new KTStepper(t)).on("kt.stepper.changed", (function(e) {
-                var stepNames = ["Agent details", "Employment", "Compensation", "Additional info"];
-                var currentStep = Math.min(Math.max(i.getCurrentStepIndex(), 1), stepNames.length);
-                var progress = document.querySelector('[data-agent-onboard-progress]');
-                var progressLabel = document.querySelector('[data-agent-onboard-progress-label]');
-                if (progress) progress.value = currentStep;
-                if (progressLabel) progressLabel.textContent = `Step ${currentStep} of ${stepNames.length} · ${stepNames[currentStep - 1]}`;
-
-                if (4 === i.getCurrentStepIndex()) {
-                    r.classList.remove("d-none");
-                    r.classList.add("d-inline-block");
-                    a.classList.add("d-none");
-                } else if (5 === i.getCurrentStepIndex()) {
-                    r.classList.add("d-none");
-                    a.classList.add("d-none");
-                } else {
-                    r.classList.add("d-none");
-                    a.classList.remove("d-none");
-                }
-            })),
-            i.on("kt.stepper.next", (function(e) {
-                var t = n[e.getCurrentStepIndex() - 1];
-                t ? t.validate().then((function(t) {
-                    if ("Valid" == t) {
-                        e.goNext();
-                        scrollToProgress();
-                    } else {
-                        Swal.fire({
-                            text: "Sorry, looks like there are some errors detected, please try again.",
-                            icon: "error",
-                            buttonsStyling: !1,
-                            confirmButtonText: "Ok, got it!",
-                            customClass: {
-                                confirmButton: "btn btn-light-primary"
-                            }
-                        });
-                    }
-                })) : (e.goNext(), scrollToProgress());
-            })),
-            i.on("kt.stepper.previous", (function(e) {
-                e.goPrevious();
-                scrollToProgress();
-            })),
-
-            // Step 1 - Personal Information
-            n.push(FormValidation.formValidation(o, {
-                fields: {
-                    agent_type: {
-                        validators: {
-                            notEmpty: {
-                                message: "Agent type is required"
-                            }
-                        }
-                    },
-                    // Agency fields
-                    company_name: {
-                        validators: {
-                            callback: {
-                                message: "Company name is required",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'agency') {
-                                        return input.value !== '';
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    },
-                    contact_person_name: {
-                        validators: {
-                            callback: {
-                                message: "Contact person name is required",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'agency') {
-                                        return input.value !== '';
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    },
-                    contact_person_email: {
-                        validators: {
-                            callback: {
-                                message: "Contact person email is required and must be valid",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'agency') {
-                                        if (input.value === '') return false;
-                                        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-                                        return emailRegex.test(input.value);
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    },
-                    contact_person_phone: {
-                        validators: {
-                            callback: {
-                                message: "Contact person phone is required",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'agency') {
-                                        return input.value !== '';
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    },
-                    // Individual fields (Employee/Contractor)
-                    first_name: {
-                        validators: {
-                            callback: {
-                                message: "First name is required",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'employee' || agentType === 'contractor') {
-                                        return input.value !== '';
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    },
-                    last_name: {
-                        validators: {
-                            callback: {
-                                message: "Last name is required",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'employee' || agentType === 'contractor') {
-                                        return input.value !== '';
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    },
-                    email: {
-                        validators: {
-                            callback: {
-                                message: "Email is required and must be valid",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'employee' || agentType === 'contractor') {
-                                        if (input.value === '') return false;
-                                        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-                                        return emailRegex.test(input.value);
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    },
-                    phone: {
-                        validators: {
-                            callback: {
-                                message: "Phone number is required",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'employee' || agentType === 'contractor') {
-                                        return input.value !== '';
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    },
-                    gender: {
-                        validators: {
-                            callback: {
-                                message: "Gender is required",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'employee' || agentType === 'contractor') {
-                                        return input.value !== '';
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    }
-                },
-                plugins: {
-                    trigger: new FormValidation.plugins.Trigger,
-                    bootstrap: new FormValidation.plugins.Bootstrap5({
-                        rowSelector: ".fv-row",
-                        eleInvalidClass: "",
-                        eleValidClass: ""
-                    })
-                }
-            })),
-
-            // Step 2 - Employment Details
-            n.push(FormValidation.formValidation(o, {
-                fields: {
-                    department_id: {
-                        validators: {
-                            notEmpty: {
-                                message: "Department is required"
-                            }
-                        }
-                    },
-                    role_id: {
-                        validators: {
-                            notEmpty: {
-                                message: "Role is required"
-                            }
-                        }
-                    },
-                    // Employee-specific fields
-                    employment_type: {
-                        validators: {
-                            callback: {
-                                message: "Employment type is required",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'employee') {
-                                        return input.value !== '';
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    },
-                    start_date: {
-                        validators: {
-                            callback: {
-                                message: "Start date is required",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'employee') {
-                                        return input.value !== '';
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    },
-                    work_location: {
-                        validators: {
-                            callback: {
-                                message: "Work location is required",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'employee') {
-                                        return input.value !== '';
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    },
-                    // Contractor-specific fields
-                    contract_type: {
-                        validators: {
-                            callback: {
-                                message: "Contract type is required",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'contractor') {
-                                        return input.value !== '';
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    },
-                    contract_start_date: {
-                        validators: {
-                            callback: {
-                                message: "Contract start date is required",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'contractor') {
-                                        return input.value !== '';
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    },
-                    work_location_contractor: {
-                        validators: {
-                            callback: {
-                                message: "Work location is required",
-                                callback: function(input) {
-                                    const agentType = $('input[name="agent_type"]:checked').val();
-                                    if (agentType === 'contractor') {
-                                        return input.value !== '';
-                                    }
-                                    return true;
-                                }
-                            }
-                        }
-                    }
-                },
-                plugins: {
-                    trigger: new FormValidation.plugins.Trigger,
-                    bootstrap: new FormValidation.plugins.Bootstrap5({
-                        rowSelector: ".fv-row",
-                        eleInvalidClass: "",
-                        eleValidClass: ""
-                    })
-                }
-            })),
-
-            // Step 3 - Compensation Details
-            n.push(FormValidation.formValidation(o, {
-                fields: {
-                    commission_rate: {
-                        validators: {
-                            notEmpty: {
-                                message: "Commission rate is required"
-                            },
-                            between: {
-                                min: 0,
-                                max: 100,
-                                message: "Commission rate must be between 0 and 100"
-                            }
-                        }
-                    }
-                },
-                plugins: {
-                    trigger: new FormValidation.plugins.Trigger,
-                    bootstrap: new FormValidation.plugins.Bootstrap5({
-                        rowSelector: ".fv-row",
-                        eleInvalidClass: "",
-                        eleValidClass: ""
-                    })
-                }
-            })),
-
-            // Step 4 - Additional Information (optional fields, no validation)
-            n.push(FormValidation.formValidation(o, {
-                fields: {},
-                plugins: {
-                    trigger: new FormValidation.plugins.Trigger,
-                    bootstrap: new FormValidation.plugins.Bootstrap5({
-                        rowSelector: ".fv-row",
-                        eleInvalidClass: "",
-                        eleValidClass: ""
-                    })
-                }
-            }))
-        }
-    }
-}();
-
-
-// DataTable initialization
 var KTAgentsList = function() {
     var container = document.getElementById('agents-results');
     var filterStatus = '';
@@ -601,8 +138,8 @@ var KTAgentsList = function() {
                                         </div>
                                     </div>
                                     <div class="d-flex flex-column align-items-center gap-3">
-                                        <a href="/agents/settings" class="btn btn-light crm-agent-secondary-action">
-                                            <i class="bi bi-gear-fill me-2"></i>Preconfiguration
+                                        <a href="/agents/commissions" class="btn btn-light crm-agent-secondary-action">
+                                            <i class="bi bi-cash-coin me-2"></i>Commissions
                                         </a>
                                         <a href="/agents/onboarding" class="btn btn-primary">
                                             <i class="bi bi-plus-circle-fill me-2"></i>Add First Agent
@@ -624,20 +161,12 @@ var KTAgentsList = function() {
                         ? agent.first_name.charAt(0).toUpperCase() + agent.last_name.charAt(0).toUpperCase()
                         : 'A';
 
-                    // Department, Role, Location
                     initials = esc(initials);
-                    let department = esc(agent.department?.name || 'N/A');
-                    let role = esc(agent.role?.name || 'N/A');
-                    let workLocation = esc(agent.work_location?.name || 'N/A');
                     // Agents with a sign-in are team members who also work as agents.
                     const loginBadge = agent.has_login
                         ? '<span class="badge badge-light-info ms-1" title="This agent can sign in">Has sign-in</span>'
                         : '<span class="badge badge-light ms-1" title="External agent without a sign-in">No sign-in</span>';
-
-                    // Earnings, Tasks, Sales (use actual values if available, else fallback)
-                    let earnings = agent.base_salary ? `Ksh ${parseFloat(agent.base_salary).toLocaleString()}` : 'Ksh 0';
-                    let tasks = agent.tasks || '0'; // If you have a tasks count, otherwise '0'
-                    let sales = agent.sales_target ? `Ksh ${parseFloat(agent.sales_target).toLocaleString()}` : 'Ksh 0';
+                    const teamLine = agent.lead ? 'Reports to ' + esc(agent.lead) : (agent.team_size ? 'Leads a team of ' + agent.team_size : '');
 
                     // Status badge
                     let statusBadge = '';
@@ -660,15 +189,14 @@ var KTAgentsList = function() {
                                         <span class="crm-agent-avatar">${initials}</span>
                                         <div class="crm-agent-identity-copy">
                                             <a href="/agents/profile/${encodeURIComponent(agent.encrypted_id)}" class="crm-agent-name">${esc(agent.full_name)}</a>
-                                            <span class="crm-agent-role">${role} · ${department}</span>
-                                            ${workLocation !== 'N/A' ? `<span class="crm-agent-location"><i class="bi bi-geo-alt" aria-hidden="true"></i>${workLocation}</span>` : ''}
+                                            <span class="crm-agent-role">${esc(agent.kind)}</span>
+                                            ${teamLine ? `<span class="crm-agent-location"><i class="bi bi-people" aria-hidden="true"></i>${teamLine}</span>` : ''}
                                         </div>
                                         <div class="crm-agent-status">${statusBadge}${loginBadge}</div>
                                     </div>
                                     <div class="crm-agent-metrics">
-                                        <div class="crm-agent-metric"><strong>${earnings}</strong><span>Earnings</span></div>
-                                        <div class="crm-agent-metric"><strong>${tasks}</strong><span>Tasks</span></div>
-                                        <div class="crm-agent-metric"><strong>${sales}</strong><span>Sales target</span></div>
+                                        <div class="crm-agent-metric"><strong>${agent.open_leads}</strong><span>Open leads</span></div>
+                                        <div class="crm-agent-metric"><strong>${agent.team_size}</strong><span>Sub-agents</span></div>
                                     </div>
                                     <div class="crm-agent-card-footer">
                                         <span><i class="bi bi-calendar3" aria-hidden="true"></i>Joined ${agent.start_date ? new Date(agent.start_date).toLocaleDateString() : 'N/A'}</span>
@@ -758,51 +286,14 @@ document.addEventListener('DOMContentLoaded', function() {
     // Initialize the agent manager
     window.agentManager = new AgentManager();
     
-    // Initialize the agent creation stepper
-    if (window.location.pathname === '/agents/onboarding') {
-        KTCreateAgent.init();
-    }
-
-    const autoClickButton = document.getElementById('auto-click-button');
-    if (autoClickButton) {
-        autoClickButton.click();
-    }
-    
     // Initialize the agents list DataTable
     KTAgentsList.init();
     
     // Make agents table globally accessible
     window.agentsTable = KTAgentsList;
     
-    // Handle modal reset when closed
-    $('#kt_modal_add_agent').on('hidden.bs.modal', function() {
-        document.getElementById('kt_modal_add_agent_form').reset();
-        
-        const stepper = KTStepper.getInstance(document.querySelector('#kt_modal_add_agent_stepper'));
-        if (stepper) {
-            stepper.goFirst();
-        }
-        
-        $('select').each(function() {
-            if ($(this).hasClass('select2-hidden-accessible')) {
-                $(this).val('').trigger('change');
-            }
-        });
-        
-        $('input[type="checkbox"]').prop('checked', false);
-        $('#view_leads, #manage_leads, #view_properties, #create_deals').prop('checked', true);
-    });
-    
     // Initialize Select2 dropdowns
     if ($.fn.select2) {
-        $('#kt_modal_add_agent select[data-control="select2"]').each(function() {
-            $(this).select2({
-                dropdownParent: $('#kt_modal_add_agent'),
-                placeholder: $(this).data('placeholder') || 'Select option',
-                allowClear: true
-            });
-        });
-        
         $('#kt_modal_invite_agent select[data-control="select2"]').each(function() {
             $(this).select2({
                 dropdownParent: $('#kt_modal_invite_agent'),

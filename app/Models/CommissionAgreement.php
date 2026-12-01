@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 class CommissionAgreement extends Model
 {
     public const SCOPES = ['company', 'property', 'agent', 'agent_property', 'unit'];
-    public const ENTITLEMENTS = ['management_fee', 'agent', 'primary_on_delegated', 'sale'];
+    public const ENTITLEMENTS = ['management_fee', 'agent', 'primary_on_delegated', 'sale', 'team_share'];
     public const METHODS = ['percent_collected', 'percent_net', 'flat_per_tenant', 'tiered', 'percent_of_sale', 'flat_per_sale'];
     /** Commission on selling a house: earned as the buyer pays, paid by the business (no management fee to draw on). */
     public const SALE_METHODS = ['percent_of_sale', 'flat_per_sale'];

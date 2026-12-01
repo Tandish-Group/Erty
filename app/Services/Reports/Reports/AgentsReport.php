@@ -33,6 +33,11 @@ class AgentsReport extends Report
     public function build(ReportFilters $f, User $user): ReportResult
     {
         $owner = business_owner_id();
+        // An agent limited to their own commission sees themselves and, as a lead, their sub-agents.
+        $scope = \App\Services\Agents\AgentProfileService::commissionScope($user);
+        if ($scope !== null && $f->agentId && !in_array($f->agentId, $scope, true)) {
+            $f = ReportFilters::make($f->period, $f->from, $f->to, $f->complexId, null);
+        }
         $withLeads = true; // leads and tasks are part of this report
         $withSales = app(ModuleService::class)->enabled(ModuleService::SALES, $user) && $this->can($user, 'reports.sales');
         $byAgent = fn ($query, string $column = 'assigned_agent_id') => $query->whereNotNull($column)
@@ -57,6 +62,7 @@ class AgentsReport extends Report
         // Everyone sees the agents with activity; people who see every property also see quiet agents.
         $agents = Agent::query()->where('created_by', $owner)
             ->when($f->agentId, fn ($q) => $q->whereKey($f->agentId))
+            ->when($scope !== null, fn ($q) => $q->whereIn('id', $scope))
             ->when(app(PropertyAccess::class)->restricted(), fn ($q) => $q->whereIn('id', $ids), fn ($q) => $q->where(fn ($w) => $w->active()->orWhereIn('id', $ids)))
             ->orderBy('first_name')->get(['id', 'first_name', 'last_name', 'company_name', 'agent_type']);
 
@@ -76,6 +82,7 @@ class AgentsReport extends Report
                 'sales' => (int) ($sales[$a->id]->n ?? 0),
                 'sales_value' => round((float) ($sales[$a->id]->value ?? 0), 2),
                 'rent' => round((float) ($m->agent_rent ?? 0), 2),
+                'team' => round((float) ($m->primary_commission ?? 0) + (float) ($m->through_commission ?? 0), 2),
                 'earned' => round((float) ($m->agent_commission ?? 0), 2),
                 'owed' => round((float) ($m->owed ?? 0), 2),
                 'currency' => default_currency(),
@@ -99,8 +106,12 @@ class AgentsReport extends Report
         if ($withSales) {
             $columns += ['sales' => ['Sales', 'number'], 'sales_value' => ['Sales value', 'money']];
         }
-        $columns += ['rent' => ['Rent collected', 'money'], 'earned' => ['Commission earned', 'money'], 'owed' => ['Not paid out', 'money']];
-        $result->section('By agent', $columns, $rows, true, 'Leads and conversions in the period; open and overdue tasks today; rent collected on the agent\'s own units and the commission earned on it.', 'No agents yet.');
+        $columns['rent'] = ['Rent collected', 'money'];
+        if ($rows->sum('team') > 0) {
+            $columns['team'] = ['Team commission', 'money'];
+        }
+        $columns += ['earned' => ['Commission earned', 'money'], 'owed' => ['Not paid out', 'money']];
+        $result->section('By agent', $columns, $rows, true, 'Leads and conversions in the period; open and overdue tasks today; rent collected on the agent\'s own units. Commission earned is what is paid to the agent, including team commission: a lead\'s part on units given to sub-agents, and sub-agents\' commission paid through their lead or agency.', 'No agents yet.');
 
         $result->note('A task is overdue when its due date or its response deadline has passed. Commission counts entries earned, approved or paid in the period.');
 

@@ -189,21 +189,21 @@
 
 @endif
 
-@if(request()->is('agents') || request()->is('agents/onboarding'))
+@if(request()->is('agents'))
 
     <script src="{{ app('asset_versioned')('js/pages/business/agent_management.js') }}"></script>
+
+@endif
+
+@if(request()->is('agents/onboarding') || request()->is('agents/profile/*/edit'))
+
+    <script src="{{ app('asset_versioned')('js/pages/business/agent_form.js') }}"></script>
 
 @endif
 
 @if(request()->is('agents/profile/*'))
 
     <script src="{{ app('asset_versioned')('js/pages/business/agent_management_profile.js') }}"></script>
-
-@endif
-
-@if(request()->is('agents/settings'))
-
-    <script src="{{ app('asset_versioned')('js/pages/business/agent_management_settings.js') }}"></script>
 
 @endif
 

@@ -33,7 +33,6 @@ Route::group(['prefix' => 'customer_relationship'], function () {
     Route::redirect('/agent_management/onboarding/agent', '/agents/onboarding', 301);
     Route::redirect('/agent_management/profile/{encryptedId}', '/agents/profile/{encryptedId}', 301);
     Route::redirect('/agent_management/lead-tasks/{encryptedLeadId}', '/agents/lead-tasks/{encryptedLeadId}', 301);
-    Route::redirect('/agent-management-settings', '/agents/settings', 301);
 
     // Document Center
     Route::get('/document-center', [DocumentCenterController::class, 'index'])->name('document-center.index');

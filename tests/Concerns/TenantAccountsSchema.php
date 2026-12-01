@@ -77,6 +77,10 @@ trait TenantAccountsSchema
             $t->string('phone')->default('1'); $t->string('agent_type')->default('employee'); $t->string('commission_type')->nullable(); $t->decimal('commission_rate')->default(0);
             $t->decimal('base_salary')->default(0); $t->decimal('sales_target')->default(0); $t->string('status')->default('active'); $t->boolean('is_active')->default(true);
             $t->integer('reports_to_agent_id')->nullable(); $t->decimal('override_rate')->default(0); $t->integer('updated_by')->nullable(); $t->softDeletes(); $t->timestamps();
+            $t->boolean('has_team')->default(false); $t->decimal('team_split_pct')->default(50); $t->string('team_model', 10)->default('shared');
+        });
+        Schema::create('agent_team_pay_rules', function (Blueprint $t) {
+            $t->id(); $t->integer('agent_id'); $t->string('pays_to', 10); $t->date('effective_from'); $t->integer('created_by')->nullable(); $t->timestamps();
         });
         Schema::create('agent_commission_tiers', function (Blueprint $t) { $t->id(); $t->integer('agent_id'); $t->string('label')->nullable(); $t->decimal('min_value'); $t->decimal('max_value')->nullable(); $t->decimal('rate'); $t->timestamps(); });
         Schema::create('agent_commission_payouts', function (Blueprint $t) {

@@ -27,6 +27,8 @@
         $due = $statement['due'];
         $earned = $commission['total_commission'] ?? $commission['default_commission'];
         $paidOut = max(0, ($statement['figures']['total_commission'] ?? 0) - $due['commission'] - $due['override'] - ($due['sales'] ?? 0));
+        $terms = $statement['team'] ?? null;
+        $teamPart = (float) ($commission['team_commission'] ?? 0);
         $leadName = fn ($lead) => trim(($lead->profile->first_name ?? '') . ' ' . ($lead->profile->last_name ?? '')) ?: 'Lead #' . $lead->id;
         $myRepairs = \App\Models\MaintenanceRequest::with(['complex:id,title', 'residentialUnit:id,unit_number', 'commercialUnit:id,unit_number'])
             ->where('managed_by', business_owner_id())->where('assigned_user_id', auth()->id())->whereIn('status', \App\Models\MaintenanceRequest::OPEN_STATUSES)
@@ -39,12 +41,13 @@
             <h1>{{ $agent->full_name }}</h1>
             <p>
                 <span class="tenant-badge {{ $agent->is_active ? 'is-active' : '' }}">{{ $agent->is_active ? 'Active agent' : 'Inactive' }}</span>
-                {{ ucfirst($agent->agent_type) }}@if($agent->role) · {{ $agent->role->name }}@endif @if($agent->department) · {{ $agent->department->name }}@endif
+                {{ \App\Models\Agent::KINDS[$agent->agent_type] ?? ucfirst((string) $agent->agent_type) }}
                 @if($agent->reportsTo) · reports to {{ $agent->reportsTo->full_name }}@endif
             </p>
         </div>
         <div class="tenant-heading-actions">
-            @businessCan('task_management', 'view')<a class="btn btn-primary" href="{{ url('/agents/tasks') }}">Open my tasks</a>@endbusinessCan
+            @if($agent->has_team && !$agent->reports_to_agent_id)<a class="btn btn-primary" href="{{ route('business.my_team') }}"><i class="fas fa-users me-1" aria-hidden="true"></i>My team ({{ $agent->subAgents->where('is_active', true)->count() }})</a>@endif
+            @businessCan('task_management', 'view')<a class="btn btn-{{ $agent->has_team ? 'light' : 'primary' }}" href="{{ url('/agents/tasks') }}">Open my tasks</a>@endbusinessCan
             <a class="btn btn-light" href="{{ route('business.profile.show') }}">My profile</a>
         </div>
     </header>
@@ -63,10 +66,19 @@
             <label class="visually-hidden" for="commission-to">To</label><input type="date" class="form-control form-control-sm" id="commission-to" name="to" value="{{ $period['to'] }}">
             <button class="btn btn-sm btn-light-primary" type="submit">Show</button>
         </span>
+        @php $statementQuery = ['key' => 'commission-statement', 'period' => $period['key'], 'from' => $period['from'], 'to' => $period['to']]; @endphp
+        <span class="my-agent-downloads">
+            <a class="btn btn-sm btn-light" href="{{ route('reports.show', $statementQuery) }}" data-my-statement-link><i class="fas fa-file-invoice-dollar me-1" aria-hidden="true"></i>Full statement</a>
+            <a class="btn btn-sm btn-light" href="{{ route('reports.show', $statementQuery + ['format' => 'xlsx']) }}" data-my-statement-xlsx>Excel</a>
+            <a class="btn btn-sm btn-light" href="{{ route('reports.show', $statementQuery + ['format' => 'pdf']) }}" data-my-statement-pdf>PDF</a>
+        </span>
     </form>
 
     <div class="tenant-metrics my-agent-metrics" aria-label="Commission for the period">
-        <div><span>Commission earned</span><strong data-commission-amount>{{ $money($earned) }}</strong><small>@if(($commission['override_commission'] ?? 0) > 0){{ $money($commission['default_commission']) }} own + {{ $money($commission['override_commission']) }} team override @else On rent collected in the period @endif</small></div>
+        <div><span>Commission earned</span><strong data-commission-amount>{{ $money($earned) }}</strong><small>@if($teamPart > 0){{ $money($commission['default_commission'] + ($commission['sales_commission'] ?? 0)) }} own + {{ $money($teamPart) }} team{{ ($commission['team_paid_through'] ?? 0) > 0 ? ' (' . $money($commission['team_paid_through']) . ' to pass on to your people)' : '' }}@else On rent collected in the period @endif</small></div>
+        @if(($commission['paid_to_lead'] ?? 0) > 0)
+        <div><span>Paid to {{ $terms['lead'] ?? 'your lead' }}</span><strong data-paid-to-lead>{{ $money($commission['paid_to_lead']) }}</strong><small>Your commission, paid to them; they pay you</small></div>
+        @endif
         <div><span>Already paid out</span><strong>{{ $money($paidOut) }}</strong><small>@if($due['clawback'] > 0)<span class="text-danger">−{{ $money($due['clawback']) }} clawed back</span>@else From this period's commission @endif</small></div>
         <div class="is-highlight"><span>Due to you now</span><strong data-statement-due>{{ $money($due['total']) }}</strong><small>@if(($commission['pending_commission'] ?? 0) > 0){{ $money($commission['pending_commission']) }} more waiting for approval @else Paid out by an administrator @endif</small></div>
         <div><span>Rent collected</span><strong>{{ $money($commission['total_payments']) }}</strong><small>{{ number_format($commission['tenant_count']) }} paying {{ \Illuminate\Support\Str::plural('tenancy', $commission['tenant_count']) }} credited to you</small></div>
@@ -201,16 +213,22 @@
                 @endforeach
                 @if($agent->subAgents->isNotEmpty())
                     <h3 class="my-agent-subheading">My team</h3>
-                    <p class="mb-1 fs-7">{{ $agent->subAgents->map->full_name->implode(', ') }}</p>
-                    <p class="text-muted fs-8 mb-0">You earn {{ rtrim(rtrim(number_format((float) $agent->override_rate, 2), '0'), '.') ?: 0 }}% override on their tenancies in properties you lead.</p>
+                    <p class="mb-1 fs-7">{{ $agent->subAgents->where('is_active', true)->map->full_name->implode(', ') ?: 'No active sub-agents' }}</p>
+                    @if($terms)<p class="text-muted fs-8 mb-0">{{ $terms['summary'] }}</p>@endif
                 @endif
             </section>
 
             <section class="tenant-panel tenant-panel--padded" data-my-agent-terms aria-labelledby="my-terms-heading">
                 <div class="my-agent-section-heading"><h2 id="my-terms-heading">My terms</h2></div>
                 <dl class="my-agent-facts">
-                    <div><dt>Commission</dt><dd>{{ $agent->commission_type ? ($typeLabels[$agent->commission_type] ?? $agent->commission_type) : 'Not set' }}</dd></div>
-                    <div><dt>Rate</dt><dd>{{ $agent->commission_type === 'flat_rate' ? $money($agent->commission_rate) . ' per tenant' : rtrim(rtrim(number_format((float) $agent->commission_rate, 2), '0'), '.') . '%' }}</dd></div>
+                    <div><dt>Own commission</dt><dd>{{ $agent->commission_type ? ($typeLabels[$agent->commission_type] ?? $agent->commission_type) : 'None' }}</dd></div>
+                    @if($agent->commission_type)<div><dt>Rate</dt><dd>{{ $agent->commission_type === 'flat_rate' ? $money($agent->commission_rate) . ' per tenant' : rtrim(rtrim(number_format((float) $agent->commission_rate, 2), '0'), '.') . '%' }}</dd></div>@endif
+                    @if($terms && $terms['role'] === 'lead')
+                        <div><dt>My team</dt><dd>{{ rtrim(rtrim(number_format($terms['rate'], 2), '0'), '.') }}% {{ $terms['shared'] ? 'shared' : 'on top' }}</dd></div>
+                    @elseif($terms)
+                        <div><dt>Team</dt><dd>{{ $terms['lead'] }}</dd></div>
+                        @if($terms['shared'])<div><dt>My share</dt><dd>{{ rtrim(rtrim(number_format($terms['split'], 2), '0'), '.') }}% of {{ rtrim(rtrim(number_format($terms['rate'], 2), '0'), '.') }}%</dd></div>@endif
+                    @endif
                     <div><dt>Sales target</dt><dd>{{ (float) $agent->sales_target > 0 ? $money($agent->sales_target) : 'None' }}</dd></div>
                     @if((float) $agent->base_salary > 0)<div><dt>Base salary</dt><dd>{{ $money($agent->base_salary) }}</dd></div>@endif
                 </dl>
@@ -222,7 +240,8 @@
                         @endforeach
                     </ul>
                 @endif
-                <p class="my-agent-note">Your terms are set by an administrator. Ask them if something looks wrong.</p>
+                @if($terms)<p class="my-agent-note">{{ $terms['summary'] }} {{ $terms['paid'] }}</p>@endif
+                <p class="my-agent-note">Your terms are set by an administrator{{ $terms && $terms['role'] === 'sub' && $terms['shared'] ? ' and your share by ' . $terms['lead'] : '' }}. Ask them if something looks wrong.</p>
             </section>
         </aside>
     </div>

@@ -1,4 +1,5 @@
-{{-- Commission statement: the rent payments behind an agent's commission for a period, the team override,
+{{-- Commission statement: the rent payments behind an agent's commission for a period, their team (the lead's
+     part on units given to sub-agents, and sub-agents' commission paid through the lead), commission paid to a lead,
      clawbacks of paid commission whose payment was later reversed, and what is due now. --}}
 @php
     $cur = $statement['currency'] ?? default_currency();
@@ -14,6 +15,12 @@
         </div>
     </div>
     <div class="card-body pt-2">
+        @if(!empty($statement['team']))
+            <div class="statement-team-terms" data-statement-team>
+                <strong>{{ $statement['team']['role'] === 'lead' ? 'Team terms' : 'Your team terms' }}</strong>
+                <span>{{ $statement['team']['summary'] }} {{ $statement['team']['paid'] }}</span>
+            </div>
+        @endif
         @if(empty($compact))
         <div class="row g-4 mb-6">
             <div class="col-6 col-lg-3"><div class="border border-dashed rounded p-4 h-100"><div class="text-muted fs-8 fw-semibold">Commission earned</div><div class="fs-4 fw-bold">{{ $money($statement['figures']['total_commission'] ?? 0) }}</div></div></div>
@@ -93,17 +100,41 @@
         @endif
 
         @if(!empty($statement['override_lines']))
-        <h3 class="fs-6 fw-bold mb-3">Team override</h3>
+        @php $teamLines = collect($statement['override_lines']); @endphp
+        <h3 class="fs-6 fw-bold mb-1">Team</h3>
+        <p class="text-muted fs-7 mb-3">Rent collected on units given to sub-agents: the lead's part{{ $teamLines->contains('part', "Sub-agent's, paid through") ? ", and the sub-agents' commission paid through the lead to pass on" : '' }}.</p>
         <div class="table-responsive mb-6">
             <table class="table table-row-dashed align-middle fs-7 mb-0" data-statement-override>
-                <thead><tr class="text-muted fw-semibold"><th>Date</th><th>Agent</th><th>Tenant</th><th>Property · unit</th><th class="text-end">Rent</th><th class="text-end">Override</th><th>Status</th></tr></thead>
+                <thead><tr class="text-muted fw-semibold"><th>Date</th><th>Sub-agent</th><th>Tenant</th><th>Property · unit</th><th class="text-end">Rent</th><th>Part</th><th class="text-end">Commission</th><th>Status</th></tr></thead>
                 <tbody>
                 @foreach($statement['override_lines'] as $line)
                     <tr>
-                        <td>{{ $date($line['date']) }}</td><td>{{ profile_link($line['agent_url'] ?? null, $line['agent']) }}</td><td>{{ profile_link($line['tenancy_url'] ?? null, $line['tenant']) }}</td>
+                        <td>{{ $date($line['date']) }}</td><td>{{ $line['agent'] }}</td><td>{{ profile_link($line['tenancy_url'] ?? null, $line['tenant']) }}</td>
+                        <td>{{ $line['property'] }}{{ $line['unit'] ? ' · '.$line['unit'] : '' }}</td>
+                        <td class="text-end text-nowrap">{{ $money($line['amount']) }}</td>
+                        <td>{{ $line['part'] }}</td>
+                        <td class="text-end text-nowrap">{{ $money($line['commission']) }}</td>
+                        <td>{!! $line['paid'] ? '<span class="badge badge-light-success">Paid out</span>' : '<span class="badge badge-light-warning">Due</span>' !!}</td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+        @endif
+
+        @if(!empty($statement['paid_to_lead_lines']))
+        <h3 class="fs-6 fw-bold mb-1">Paid to {{ $statement['team']['lead'] ?? 'your lead' }}</h3>
+        <p class="text-muted fs-7 mb-3">Commission you earned that is paid to {{ $statement['team']['lead'] ?? 'your lead or agency' }}, who pays you.</p>
+        <div class="table-responsive mb-6">
+            <table class="table table-row-dashed align-middle fs-7 mb-0" data-statement-paid-to-lead>
+                <thead><tr class="text-muted fw-semibold"><th>Date</th><th>Tenant</th><th>Property · unit</th><th class="text-end">Rent</th><th class="text-end">Commission</th><th>Paid to</th></tr></thead>
+                <tbody>
+                @foreach($statement['paid_to_lead_lines'] as $line)
+                    <tr>
+                        <td>{{ $date($line['date']) }}</td><td>{{ profile_link($line['tenancy_url'] ?? null, $line['tenant']) }}</td>
                         <td>{{ $line['property'] }}{{ $line['unit'] ? ' · '.$line['unit'] : '' }}</td>
                         <td class="text-end text-nowrap">{{ $money($line['amount']) }}</td><td class="text-end text-nowrap">{{ $money($line['commission']) }}</td>
-                        <td>{!! $line['paid'] ? '<span class="badge badge-light-success">Paid out</span>' : '<span class="badge badge-light-warning">Due</span>' !!}</td>
+                        <td>{{ $line['paid_to'] }}</td>
                     </tr>
                 @endforeach
                 </tbody>
@@ -132,7 +163,7 @@
         @else
         <div class="table-responsive">
             <table class="table table-row-dashed align-middle fs-7 mb-0" data-statement-payouts>
-                <thead><tr class="text-muted fw-semibold"><th>Paid</th><th>For</th><th>Method · reference</th><th class="text-end">Commission</th><th class="text-end">Override</th><th class="text-end">Clawback</th><th class="text-end">Total</th></tr></thead>
+                <thead><tr class="text-muted fw-semibold"><th>Paid</th><th>For</th><th>Method · reference</th><th class="text-end">Own</th><th class="text-end">Team</th><th class="text-end">Clawback</th><th class="text-end">Total</th></tr></thead>
                 <tbody>
                 @foreach($statement['payouts'] as $payout)
                     <tr>

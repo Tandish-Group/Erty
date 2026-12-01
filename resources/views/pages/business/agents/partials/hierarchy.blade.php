@@ -1,52 +1,42 @@
-{{-- Team: who this agent reports to, who reports to them, and their commission on units they delegate as a primary manager
-     (saved as their "primary manager on delegated units" commission agreement). --}}
-<div class="card border-0 shadow-sm mb-6" data-agent-hierarchy data-url="{{ route('agent_management.hierarchy', $agent->profile_route_token) }}">
-    <div class="card-header border-0 pt-6"><h2 class="card-title fs-4 fw-bold">Team &amp; delegation</h2></div>
-    <div class="card-body pt-2">
-        @if($canManageLogin)
-        <form data-hierarchy-form>
-            <label class="form-label fs-7" for="hierarchy-lead">Reports to</label>
-            <select class="form-select mb-3" id="hierarchy-lead" name="reports_to_agent_id">
-                <option value="">Nobody</option>
-                @foreach($leadOptions as $option)<option value="{{ $option->id }}" @selected((int) $agent->reports_to_agent_id === (int) $option->id)>{{ $option->full_name }}</option>@endforeach
-            </select>
-            <label class="form-label fs-7" for="hierarchy-override">Commission on delegated units (%)</label>
-            <input class="form-control mb-1" type="number" min="0" max="100" step="0.01" id="hierarchy-override" name="override_rate" value="{{ rtrim(rtrim(number_format((float) $agent->override_rate, 2, '.', ''), '0'), '.') ?: 0 }}">
-            <div class="form-text mb-3">On properties where {{ $agent->first_name }} is primary manager, {{ $agent->first_name }} earns this % of rent collected on units delegated to sub-agents. Changes apply to rent collected from today; earlier commission keeps its rate. Finer terms are under Agents → Commissions → Agreements.</div>
-            <div class="alert alert-danger d-none" role="alert" data-form-error></div>
-            <button type="submit" class="btn btn-sm btn-primary">Save</button>
-        </form>
+{{-- Team: a lead's (or agency's) sub-agents, their shares and who is paid; or the lead a sub-agent works under.
+     Changed on the agent form (Edit); a lead manages their own sub-agents from My team. --}}
+@php $pct = fn ($n) => rtrim(rtrim(number_format((float) $n, 2, '.', ''), '0'), '.') . '%'; @endphp
+<div class="card border-0 shadow-sm mb-6">
+    <div class="card-header border-0 pt-6 d-flex justify-content-between align-items-center">
+        <h2 class="card-title fs-4 fw-bold">Team</h2>
+        @if($canEdit)<a href="{{ route('agent_management.edit', $agent->profile_route_token) }}" class="btn btn-sm btn-light">Edit</a>@endif
+    </div>
+    <div class="card-body pt-2 fs-7">
+        @if($agent->has_team)
+            <dl class="agent-team-facts">
+                @if($agent->sharesWithTeam())
+                    <dt>Commission on their team's units</dt><dd>{{ $pct($agent->override_rate) }} of rent collected, shared with the sub-agent</dd>
+                    <dt>Sub-agents' share by default</dt><dd>{{ $pct($agent->team_split_pct) }} of that</dd>
+                @else
+                    <dt>Commission on their team's units</dt><dd>{{ $pct($agent->override_rate) }} of rent collected, on top of what each sub-agent earns</dd>
+                @endif
+                <dt>Who is paid for the team's work</dt><dd>{{ \App\Services\Agents\AgentTeams::PAYS_TO[$team['pays_to']] }}</dd>
+            </dl>
+            <h3 class="fs-7 fw-bold mt-4 mb-2">Sub-agents ({{ $agent->subAgents->count() }})</h3>
+            @forelse($agent->subAgents as $sub)
+                <div class="d-flex justify-content-between gap-2 mb-1">
+                    <span><a href="{{ route('agent_management.profile', $sub->profile_route_token) }}">{{ $sub->display_name }}</a>@if(!$sub->user_id)<span class="text-muted"> · no sign-in</span>@endif</span>
+                    <span class="text-muted">{{ $agent->sharesWithTeam() ? $pct($team['splits'][$sub->id] ?? $agent->team_split_pct) . ' share' : 'own commission' }}</span>
+                </div>
+            @empty
+                <p class="text-muted mb-0">No sub-agents yet. Once {{ $agent->display_name }} signs in, they add their own under My team.</p>
+            @endforelse
+        @elseif($agent->reportsTo)
+            <p class="mb-1">Sub-agent of <a href="{{ route('agent_management.profile', $agent->reportsTo->profile_route_token) }}">{{ $agent->reportsTo->display_name }}</a>.</p>
+            <p class="text-muted mb-0">
+                @if($agent->reportsTo->sharesWithTeam())
+                    On units their lead gives them they earn {{ $pct($team['split'] ?? $agent->reportsTo->team_split_pct) }} of the lead's commission{{ $team['pays_to'] === 'lead' ? ', paid to ' . $agent->reportsTo->display_name . ', who pays them' : '' }}.
+                @else
+                    They earn their own commission, and their lead earns {{ $pct($agent->reportsTo->override_rate) }} on top{{ $team['pays_to'] === 'lead' ? '; theirs is paid to ' . $agent->reportsTo->display_name . ', who pays them' : '' }}.
+                @endif
+            </p>
         @else
-            <dl class="fs-7 mb-0"><dt class="text-muted fw-semibold">Reports to</dt><dd>{{ $agent->reportsTo?->full_name ?? 'Nobody' }}</dd><dt class="text-muted fw-semibold">Commission on delegated units</dt><dd class="mb-0">{{ (float) $agent->override_rate }}%</dd></dl>
+            <p class="text-muted mb-0">Works directly for the business, with no sub-agents.@if($canEdit) Mark them as having sub-agents, or place them in a lead's team, with Edit.@endif</p>
         @endif
-        <h3 class="fs-7 fw-bold mt-5 mb-2">Agents who report to {{ $agent->first_name }}</h3>
-        @forelse($agent->subAgents as $sub)
-            <div class="fs-7 mb-1"><a href="{{ route('agent_management.profile', $sub->profile_route_token) }}">{{ $sub->full_name }}</a>@if(!$sub->user_id)<span class="text-muted"> (no sign-in)</span>@endif</div>
-        @empty
-            <p class="text-muted fs-7 mb-0">No one reports to {{ $agent->first_name }} yet.</p>
-        @endforelse
     </div>
 </div>
-@if($canManageLogin)
-<script>
-    document.addEventListener('DOMContentLoaded', function () {
-        const card = document.querySelector('[data-agent-hierarchy]');
-        const form = card?.querySelector('[data-hierarchy-form]');
-        if (!form) return;
-        form.addEventListener('submit', async event => {
-            event.preventDefault();
-            const errorBox = form.querySelector('[data-form-error]');
-            errorBox.classList.add('d-none');
-            const response = await fetch(card.dataset.url, {
-                method: 'POST', credentials: 'same-origin',
-                headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },
-                body: JSON.stringify({ reports_to_agent_id: form.reports_to_agent_id.value ? Number(form.reports_to_agent_id.value) : null, override_rate: form.override_rate.value || 0 }),
-            });
-            const result = await response.json().catch(() => ({}));
-            if (!response.ok) { errorBox.textContent = Object.values(result.errors || {}).flat().join(' ') || result.message || 'Could not save.'; errorBox.classList.remove('d-none'); return; }
-            try { sessionStorage.setItem('erty_flash', result.message); } catch (e) {}
-            location.reload();
-        });
-    });
-</script>
-@endif

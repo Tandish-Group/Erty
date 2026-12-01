@@ -52,6 +52,12 @@ class BusinessRole extends Model
     /**
      * Get the users assigned to this role (different from creator)
      */
+    /** The lead agent or agency who built this role for their team (My team), if any. */
+    public function leadAgent()
+    {
+        return $this->belongsTo(Agent::class, 'agent_id');
+    }
+
     public function assignedUsers()
     {
         return $this->hasMany(User::class, 'business_role_id');

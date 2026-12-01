@@ -22,18 +22,6 @@
                             </select>
                         </div>
                         <div class="col-md-6"><label class="form-label" for="invite-agent-commission">Commission rate (%)</label><input type="number" class="form-control form-control-solid" id="invite-agent-commission" name="commission_rate" min="0" max="100" step="0.01" value="0"></div>
-                        <div class="col-md-6"><label class="form-label" for="invite-agent-role">Agent role</label>
-                            <select name="role" id="invite-agent-role" class="form-select form-select-solid">
-                                <option value="">Not set</option>
-                                @foreach($agentRoles as $agentRole)<option value="{{ $agentRole->id }}">{{ $agentRole->name }}</option>@endforeach
-                            </select>
-                        </div>
-                        <div class="col-md-6"><label class="form-label" for="invite-agent-department">Department</label>
-                            <select name="department" id="invite-agent-department" class="form-select form-select-solid">
-                                <option value="">Not set</option>
-                                @foreach($agentDepartments as $agentDepartment)<option value="{{ $agentDepartment->id }}">{{ $agentDepartment->name }}</option>@endforeach
-                            </select>
-                        </div>
                         <div class="col-12"><label class="form-label" for="invite-agent-notes">Notes (optional)</label><textarea class="form-control form-control-solid" rows="2" id="invite-agent-notes" name="message" maxlength="1000"></textarea></div>
                     </div>
                 </div>
